@@ -129,7 +129,9 @@
    - "Oxşar yazılar" (Similar Writings) at the bottom of `/posts/{id}` and personalized "Sizin üçün" (For You) based on `localStorage` reading history (`1.15x` boost for `FEATURED`).
 3. **Newsletter Subscription:**
    - Minimalist email capture form (`subscribers` table) for periodic curated digests.
-4. **Continue Onboarding Remaining Backlog:**
+4. **Optional Reader Accounts (Mark as Read, Likes & Cross-Device Sync — see `FEATURE_IDEAS.md` §9):**
+   - Keep browsing/search zero-signup, while letting signed-up readers mark posts as **read** (`Oxundu`), **like** posts (`Bəyən`), view their personal reading/liked list, and sync `localStorage` history across devices (feeding likes as stronger signals into "Sizin üçün" recommendations).
+5. **Continue Onboarding Remaining Backlog:**
    - Gradually onboard the remaining ~60 blogs from `SOURCES_BACKLOG.md` (including LiveJournal and Tumblr strategies).
 
 ---

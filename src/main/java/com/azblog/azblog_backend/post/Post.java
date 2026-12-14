@@ -88,6 +88,10 @@ public class Post {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    /** When the post was approved for public display; drives feed freshness. */
+    @Column(name = "curated_at")
+    private OffsetDateTime curatedAt;
+
     @Transient
     private HostingMode effectiveHostingMode;
 
@@ -220,6 +224,16 @@ public class Post {
 
     public void setCurationStatus(CurationStatus curationStatus) {
         this.curationStatus = curationStatus;
+        boolean isPublic = curationStatus == CurationStatus.PUBLISHED || curationStatus == CurationStatus.FEATURED;
+        if (isPublic && curatedAt == null) {
+            curatedAt = OffsetDateTime.now();
+        } else if (!isPublic) {
+            curatedAt = null;
+        }
+    }
+
+    public OffsetDateTime getCuratedAt() {
+        return curatedAt;
     }
 
     public boolean isFlaggedForReview() {

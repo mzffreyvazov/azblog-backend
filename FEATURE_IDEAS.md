@@ -134,3 +134,22 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - **Editorial reader (`/posts/{id}`):** Comfortable mobile line length, font size (`17px`–`18px`), generous line-height, full-bleed/edge-aligned responsive images, horizontal scroll wrappers for wide Markdown tables/code blocks (preventing page-level horizontal overflow), and compact provenance banners.
 - **Feed & discovery (`/`, `/authors`, `/authors/{slug}`):** Single-column post cards on narrow screens, touch-friendly (`>= 44px`) tap targets, horizontally scrollable topic/source filter pills, and clean mobile pagination controls.
 - **Admin triage (`/admin/triage`):** Stacked card actions so quick curation on a phone is also usable.
+
+---
+
+## 9. Optional Reader Accounts: Mark as Read, Likes & Saved Reading List — ⏳ Planned (Sprint 4 / Phase 2)
+
+### Idea
+- Keep the core reading, browsing, search, and `localStorage` recommendations completely **zero-signup** so casual visitors have zero friction.
+- Offer **optional reader sign-up** for returning readers who want to track their reading across devices:
+  - **Mark posts as read** (explicit toggle + optional auto-mark on open, with a subtle visual indicator on feed cards and a "Hide read" filter).
+  - **Like / appreciate posts** (and optionally **bookmark / save for later**), surfacing a personal reading history & liked-posts shelf.
+  - Feed likes and read history into the personalized **"Sizin üçün" (For You)** recommendation engine (weighting liked posts higher than passively read ones).
+
+### Implementation Sketch
+- **Auth:** Lightweight passwordless magic-link email login or standard email/password (or OAuth) via Spring Security, completely separate from the `ROLE_ADMIN` curator role.
+- **Database (Flyway migration):**
+  - `users` (`id`, `email UNIQUE`, `display_name`, `password_hash`, `role` [`READER` / `ADMIN`], `created_at`).
+  - `user_post_interactions` (`user_id REFERENCES users(id)`, `post_id REFERENCES posts(id)`, `is_read BOOLEAN`, `read_at TIMESTAMPTZ`, `is_liked BOOLEAN`, `liked_at TIMESTAMPTZ`, `is_bookmarked BOOLEAN`, `PRIMARY KEY (user_id, post_id)`).
+- **Zero-to-account migration:** When a visitor signs up, optionally import their existing `localStorage` `read_history` into `user_post_interactions` so nothing is lost.
+- **UI & Endpoints:** Lightweight toggle buttons (`Oxundu` / `Bəyən`) on post cards and `/posts/{id}`, plus a personal `/me` (or `/library`) view for read/liked/saved posts.

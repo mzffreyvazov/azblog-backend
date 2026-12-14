@@ -50,7 +50,7 @@ The MVP prioritizes a working end-to-end pipeline—ingestion, editorial curatio
 
 ### Out of Scope (Post-MVP)
 
-* User accounts, authentication, and cross-device sync.
+* User accounts, authentication, and cross-device sync *(optional reader accounts with mark-as-read & likes planned for Sprint 4 / Phase 2 — see `FEATURE_IDEAS.md` §9 & `ROADMAP.md`)*.
 * Automated email newsletter sending/campaigns (for MVP, just collect subscriber emails).
 * Automated LLM pre-scoring or ML taste classifiers.
 * Automated link-rot detection and live-to-archive migration *(internal cross-post link rewriting & dead-link Wayback rescue planned for Sprint 3 — see `FEATURE_IDEAS.md` §7 & `ROADMAP.md`)*.

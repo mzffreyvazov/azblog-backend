@@ -33,9 +33,14 @@ public class FeedQueryRepository {
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final FeedRankingService rankingService;
 
-    public FeedQueryRepository(NamedParameterJdbcTemplate jdbc) {
+    /** Upper bound on the candidate pool ranked in memory for the default feed. */
+    private static final int MAX_RANKED_POOL = 1500;
+
+    public FeedQueryRepository(NamedParameterJdbcTemplate jdbc, FeedRankingService rankingService) {
         this.jdbc = jdbc;
+        this.rankingService = rankingService;
     }
 
     public PageIdResult findPublicFeedPage(FeedFilter filter, int requestedPage, int pageSize) {
@@ -117,6 +122,12 @@ public class FeedQueryRepository {
         params.addValue("limit", safePageSize);
         params.addValue("offset", offset);
 
+        boolean scopedToSource = (filter.sourceSlug() != null && !filter.sourceSlug().isBlank())
+                || (filter.authorFilter() != null && !filter.authorFilter().isBlank());
+        if (!hasQuery && !scopedToSource) {
+            return findRankedPage(fromWhere.toString(), params, requestedPage, safePageSize);
+        }
+
         String orderBySql;
         if (hasQuery) {
             String fuzzyBoost = allowFuzzy
@@ -150,6 +161,36 @@ public class FeedQueryRepository {
         String selectIdsSql = "SELECT p.id " + fromWhere + " " + orderBySql + " LIMIT :limit OFFSET :offset";
         List<Long> postIds = jdbc.queryForList(selectIdsSql, params, Long.class);
         return new PageIdResult(postIds, totalCount, clampedPage, totalPages);
+    }
+
+    /**
+     * Default browse feed: two-pass ranking (base score + greedy source-diversity re-rank) over the
+     * whole candidate pool, then sliced into a page. Deterministic within a day, so paging is stable.
+     */
+    private PageIdResult findRankedPage(String fromWhere, MapSqlParameterSource params,
+                                       int requestedPage, int pageSize) {
+        params.addValue("pool", MAX_RANKED_POOL);
+        List<FeedRankingService.Candidate> pool = jdbc.query(
+                "SELECT p.id AS id, p.blog_id AS blog_id, (p.curation_status = 'FEATURED') AS featured, "
+                        + IS_MIRRORED_SQL + " AS mirrored, "
+                        + "COALESCE(p.curated_at, p.created_at) AS curated_at "
+                        + fromWhere
+                        + " ORDER BY COALESCE(p.curated_at, p.created_at) DESC, p.id DESC LIMIT :pool",
+                params,
+                (rs, i) -> new FeedRankingService.Candidate(
+                        rs.getLong("id"),
+                        rs.getLong("blog_id"),
+                        rs.getBoolean("featured"),
+                        rs.getBoolean("mirrored"),
+                        rs.getTimestamp("curated_at").toInstant()));
+
+        List<Long> ranked = rankingService.rank(pool);
+        long total = ranked.size();
+        int totalPages = (int) Math.max(1L, (total + pageSize - 1L) / pageSize);
+        int page = Math.max(1, Math.min(requestedPage, totalPages));
+        int from = (int) Math.min(total, (long) (page - 1) * pageSize);
+        int to = (int) Math.min(total, (long) from + pageSize);
+        return new PageIdResult(List.copyOf(ranked.subList(from, to)), total, page, totalPages);
     }
 
     private String escapeLike(String value) {
