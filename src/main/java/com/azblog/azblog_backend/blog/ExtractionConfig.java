@@ -16,6 +16,7 @@ public class ExtractionConfig {
     private String waybackTo;
     private String contentSelector;
     private String dateSelector;
+    private boolean archiveBackfill = false;
 
     public ExtractionConfig() {
     }
@@ -72,5 +73,13 @@ public class ExtractionConfig {
 
     public void setDateSelector(String dateSelector) {
         this.dateSelector = dateSelector;
+    }
+
+    public boolean isArchiveBackfill() {
+        return archiveBackfill;
+    }
+
+    public void setArchiveBackfill(boolean archiveBackfill) {
+        this.archiveBackfill = archiveBackfill;
     }
 }

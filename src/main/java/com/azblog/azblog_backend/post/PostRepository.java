@@ -18,6 +18,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("SELECT p.canonicalUrl FROM Post p WHERE p.blog.id = :blogId")
     Set<String> findCanonicalUrlsByBlogId(@Param("blogId") Long blogId);
 
+    @Query("SELECT p FROM Post p JOIN FETCH p.blog b WHERE p.blog.id = :blogId ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC")
+    List<Post> findByBlogId(@Param("blogId") Long blogId);
+
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b

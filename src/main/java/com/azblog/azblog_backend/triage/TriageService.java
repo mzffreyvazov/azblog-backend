@@ -1,27 +1,41 @@
 package com.azblog.azblog_backend.triage;
 
+import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.post.PostService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class TriageService {
 
     private final PostRepository postRepository;
+    private final ArchivedBodyRepository archivedBodyRepository;
 
-    public TriageService(PostRepository postRepository) {
+    public TriageService(PostRepository postRepository, ArchivedBodyRepository archivedBodyRepository) {
         this.postRepository = postRepository;
+        this.archivedBodyRepository = archivedBodyRepository;
     }
 
     @Transactional(readOnly = true)
     public List<Post> getPostsByStatus(CurationStatus status) {
-        return postRepository.findByCurationStatusWithBlog(status);
+        List<Post> posts = postRepository.findByCurationStatusWithBlog(status);
+        if (!posts.isEmpty()) {
+            List<Long> ids = posts.stream().map(Post::getId).toList();
+            Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
+            for (Post post : posts) {
+                post.setEffectiveHostingMode(
+                        PostService.resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
+            }
+        }
+        return posts;
     }
 
     @Transactional(readOnly = true)

@@ -4,6 +4,9 @@ import com.azblog.azblog_backend.blog.SlugGenerator;
 import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import org.junit.jupiter.api.Test;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SlugGeneratorAndUrlNormalizerTest {
@@ -33,5 +36,19 @@ class SlugGeneratorAndUrlNormalizerTest {
                 .isEqualTo("http://alinovruzov.com/2009/04/05/05animals/");
         assertThat(UrlNormalizer.normalizeForBlog(httpUrl, baseUrl))
                 .isEqualTo("http://alinovruzov.com/2009/04/05/05animals/");
+    }
+
+    @Test
+    void urlNormalizerCanonicalizesBlogspotCcTldsAndBuildsDedupKeys() {
+        String azUrl = "http://ilkinhajiyev.blogspot.az/2011/05/yeni-yazi.html?utm_source=feed";
+        String comUrl = "https://ilkinhajiyev.blogspot.com/2011/05/yeni-yazi.html";
+        String baseUrl = "https://ilkinhajiyev.blogspot.com/";
+
+        assertThat(UrlNormalizer.normalizeForBlog(azUrl, baseUrl)).isEqualTo(comUrl);
+        assertThat(UrlNormalizer.dedupKey(azUrl)).isEqualTo(UrlNormalizer.dedupKey(comUrl));
+
+        OffsetDateTime dt = OffsetDateTime.of(2011, 5, 10, 14, 30, 0, 0, ZoneOffset.UTC);
+        assertThat(UrlNormalizer.titleDateKey("Şəhərdə bir gün!", dt))
+                .isEqualTo("şəhərdəbirgün|2011-05-10");
     }
 }

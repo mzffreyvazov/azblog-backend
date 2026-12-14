@@ -10,7 +10,10 @@
         <a th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
 
         <aside class="provenance-banner" aria-label="Arxiv mənbə məlumatı">
-            <div class="provenance-label">Arxiv Güzgüsü · Tarixi Mənbə</div>
+            <div class="provenance-label"
+                 th:text="${post.waybackUrl != null} ? 'Arxiv Güzgüsü · Tarixi Mənbə' : 'Tarixi Güzgü · 2015-dən əvvəlki yazı'">
+                Arxiv Güzgüsü · Tarixi Mənbə
+            </div>
             <div class="provenance-grid">
                 <span>Mənbə: <strong th:text="${post.blog.name}">Bloq</strong></span>
                 <span th:if="${post.hasDistinctAuthor()}">
@@ -18,6 +21,11 @@
                 </span>
                 <span th:if="${post.effectivePublishedAt != null}">
                     Orijinal tarix: <strong th:text="${azDates.fullDate(post.effectivePublishedAt)}">05 aprel 2009</strong>
+                </span>
+                <span th:if="${post.blog.activityStatus.name() != 'ARCHIVED_ONLY'}">
+                    <a th:href="${post.canonicalUrl}" target="_blank" rel="noopener noreferrer" class="provenance-link">
+                        Orijinal mənbə ↗
+                    </a>
                 </span>
                 <span th:if="${post.waybackUrl != null}">
                     <a th:href="${post.waybackUrl}" target="_blank" rel="noopener noreferrer" class="provenance-link">

@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -219,6 +220,11 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         List<String> customExcludes = config != null ? config.getExcludeUrlPatterns() : List.of();
         List<String> includePatterns = config != null ? config.getIncludeUrlPatterns() : List.of();
 
+        Set<String> existingDedupKeys = new HashSet<>();
+        for (String existing : existingCanonicalUrls) {
+            existingDedupKeys.add(UrlNormalizer.dedupKey(existing));
+        }
+
         Map<String, CdxCandidate> deduped = new LinkedHashMap<>();
         for (int i = 1; i < root.size(); i++) {
             JsonNode row = root.get(i);
@@ -231,12 +237,13 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 continue;
             }
             String canonicalUrl = UrlNormalizer.normalizeForBlog(original, blog.getBaseUrl());
-            if (existingCanonicalUrls.contains(canonicalUrl)) {
+            String dedupKey = UrlNormalizer.dedupKey(canonicalUrl);
+            if (existingCanonicalUrls.contains(canonicalUrl) || existingDedupKeys.contains(dedupKey)) {
                 continue;
             }
-            CdxCandidate current = deduped.get(canonicalUrl);
+            CdxCandidate current = deduped.get(dedupKey);
             if (current == null || timestamp.compareTo(current.timestamp()) > 0) {
-                deduped.put(canonicalUrl, new CdxCandidate(timestamp, original, canonicalUrl));
+                deduped.put(dedupKey, new CdxCandidate(timestamp, original, canonicalUrl));
             }
         }
 
@@ -309,7 +316,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         Document doc = Jsoup.parse(html, candidate.originalUrl());
         ExtractionConfig config = blog.getExtractionConfig();
         ContentExtractor.ExtractedContent extracted =
-                contentExtractor.extractFromHtml(candidate.originalUrl(), html, config, true);
+                contentExtractor.extractFromHtml(candidate.originalUrl(), html, config, false);
 
         String plainText = extracted.plainText();
         String markdown = extracted.markdown();
@@ -339,6 +346,10 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         OffsetDateTime publishedAt = resolvePublishedAt(doc, candidate.originalUrl(), candidate.timestamp());
         List<String> tags = extractTags(doc);
         String author = resolveAuthor(doc, blog);
+        String coverImageUrl = contentExtractor.extractCoverImage(doc);
+        if (coverImageUrl == null) {
+            coverImageUrl = contentExtractor.extractFirstImageFromMarkdown(markdown);
+        }
 
         return new RawPost(
                 title,
@@ -346,7 +357,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 snapshotBrowseUrl,
                 candidate.timestamp(),
                 author,
-                null,
+                coverImageUrl,
                 publishedAt,
                 excerpt,
                 plainText,
@@ -357,7 +368,16 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
     }
 
     private String resolveTitle(Document doc, Blog blog, String readabilityTitle) {
-        for (String selector : List.of("h1.single-post-title", "h1.entry-title", "h1.post-title", "div.post h2", "article h1")) {
+        for (String selector : List.of(
+                "h1.single-post-title",
+                "h1.entry-title",
+                "h1.post-title",
+                "h3.post-title",
+                "h2.post-title",
+                "h3.entry-title",
+                "div.post h2",
+                "article h1"
+        )) {
             Element el = doc.selectFirst(selector);
             if (el != null) {
                 String candidate = stripSiteSuffix(contentExtractor.cleanText(el.text()));

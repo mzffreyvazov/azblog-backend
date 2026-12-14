@@ -3,6 +3,7 @@ package com.azblog.azblog_backend.web;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.ingestion.IngestionOrchestrator;
 import com.azblog.azblog_backend.ingestion.IngestionResult;
+import com.azblog.azblog_backend.media.MediaBackfillService;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.triage.TriageService;
@@ -26,15 +27,18 @@ public class AdminTriageController {
     private final TriageService triageService;
     private final BlogRepository blogRepository;
     private final IngestionOrchestrator ingestionOrchestrator;
+    private final MediaBackfillService mediaBackfillService;
     private final AzDateFormatter azDateFormatter;
 
     public AdminTriageController(TriageService triageService,
                                  BlogRepository blogRepository,
                                  IngestionOrchestrator ingestionOrchestrator,
+                                 MediaBackfillService mediaBackfillService,
                                  AzDateFormatter azDateFormatter) {
         this.triageService = triageService;
         this.blogRepository = blogRepository;
         this.ingestionOrchestrator = ingestionOrchestrator;
+        this.mediaBackfillService = mediaBackfillService;
         this.azDateFormatter = azDateFormatter;
     }
 
@@ -95,6 +99,31 @@ public class AdminTriageController {
         int updated = ingestionOrchestrator.refreshExistingMetadata();
         redirectAttributes.addFlashAttribute("flashMessage",
                 "Mövcud yazılar yenidən qiymətləndirildi (" + updated + " yazı yeniləndi).");
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/media/backfill/{blogId}")
+    public String backfillBlogMedia(@PathVariable("blogId") Long blogId,
+                                    @RequestParam(name = "reExtract", defaultValue = "true") boolean reExtract,
+                                    @RequestParam(name = "publishedOnly", defaultValue = "true") boolean publishedOnly,
+                                    @RequestParam(name = "limit", defaultValue = "0") int limit,
+                                    RedirectAttributes redirectAttributes) {
+        MediaBackfillService.BackfillSummary summary = mediaBackfillService.backfillBlog(blogId, reExtract, publishedOnly, limit);
+        redirectAttributes.addFlashAttribute("flashMessage",
+                String.format("%s şəkilləri bərpa edildi: %d yazı yoxlandı, %d şəkil saxlandı, %d xəta.",
+                        summary.blogName(), summary.processedPosts(), summary.storedImages(), summary.failedImages()));
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/media/backfill-all")
+    public String backfillAllMedia(@RequestParam(name = "reExtract", defaultValue = "true") boolean reExtract,
+                                   @RequestParam(name = "publishedOnly", defaultValue = "true") boolean publishedOnly,
+                                   RedirectAttributes redirectAttributes) {
+        List<MediaBackfillService.BackfillSummary> summaries = mediaBackfillService.backfillAll(reExtract, publishedOnly);
+        String msg = summaries.stream()
+                .map(s -> String.format("%s (+%d şəkil)", s.blogName(), s.storedImages()))
+                .collect(Collectors.joining(" · "));
+        redirectAttributes.addFlashAttribute("flashMessage", "Şəkil bərpası tamamlandı — " + msg);
         return "redirect:/admin/triage";
     }
 

@@ -11,7 +11,10 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -24,9 +27,11 @@ public class SourceSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(SourceSeeder.class);
 
     private final BlogRepository blogRepository;
+    private final HostingProperties hostingProperties;
 
-    public SourceSeeder(BlogRepository blogRepository) {
+    public SourceSeeder(BlogRepository blogRepository, HostingProperties hostingProperties) {
         this.blogRepository = blogRepository;
+        this.hostingProperties = hostingProperties;
     }
 
     @Override
@@ -71,6 +76,12 @@ public class SourceSeeder implements ApplicationRunner {
         String author = getString(map, "author");
         IngestMethod ingestMethod = IngestMethod.valueOf(getString(map, "ingest_method", "ingestMethod"));
         HostingMode hostingMode = HostingMode.valueOf(getString(map, "hosting_mode", "hostingMode"));
+        String rawActivityStatus = getString(map, "activity_status", "activityStatus");
+        ActivityStatus activityStatus = rawActivityStatus != null
+                ? ActivityStatus.valueOf(rawActivityStatus)
+                : (hostingMode == HostingMode.ARCHIVED_MIRROR ? ActivityStatus.ARCHIVED_ONLY : ActivityStatus.ACTIVE);
+        LocalDate mirrorBeforeDate = getLocalDate(map, hostingProperties.getMirrorBeforeDate(),
+                "mirror_before_date", "mirrorBeforeDate");
         boolean requiresTriage = getBoolean(map, false, "requires_triage", "requiresTriage");
         ExtractionConfig extractionConfig = parseExtractionConfig(map);
 
@@ -85,6 +96,8 @@ public class SourceSeeder implements ApplicationRunner {
         blog.setFeedUrl(feedUrl);
         blog.setIngestMethod(ingestMethod);
         blog.setHostingMode(hostingMode);
+        blog.setActivityStatus(activityStatus);
+        blog.setMirrorBeforeDate(mirrorBeforeDate);
         blog.setRequiresTriage(requiresTriage);
         blog.setExtractionConfig(extractionConfig);
 
@@ -106,6 +119,7 @@ public class SourceSeeder implements ApplicationRunner {
         ExtractionConfig config = new ExtractionConfig(excludePatterns, contentSelector, dateSelector);
         config.setIncludeUrlPatterns(includePatterns);
         config.setWaybackTo(waybackTo);
+        config.setArchiveBackfill(getBoolean(cfgMap, false, "archive_backfill", "archiveBackfill"));
 
         Object limitsObj = cfgMap.containsKey("pattern_limits") ? cfgMap.get("pattern_limits") : cfgMap.get("patternLimits");
         if (limitsObj instanceof Map<?, ?> limitsMap) {
@@ -157,6 +171,25 @@ public class SourceSeeder implements ApplicationRunner {
             }
             if (val != null) {
                 return Boolean.parseBoolean(val.toString().trim());
+            }
+        }
+        return defaultValue;
+    }
+
+    private LocalDate getLocalDate(Map<?, ?> map, LocalDate defaultValue, String... keys) {
+        for (String key : keys) {
+            Object val = map.get(key);
+            if (val instanceof LocalDate localDate) {
+                return localDate;
+            }
+            if (val instanceof Date date) {
+                return date.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
+            }
+            if (val != null) {
+                String str = val.toString().trim();
+                if (!str.isEmpty()) {
+                    return LocalDate.parse(str);
+                }
             }
         }
         return defaultValue;

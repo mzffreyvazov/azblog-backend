@@ -11,7 +11,9 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 @Entity
 @Table(name = "blogs")
@@ -42,6 +44,13 @@ public class Blog {
     @Enumerated(EnumType.STRING)
     @Column(name = "hosting_mode", nullable = false)
     private HostingMode hostingMode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "activity_status", nullable = false)
+    private ActivityStatus activityStatus = ActivityStatus.ACTIVE;
+
+    @Column(name = "mirror_before_date", nullable = false)
+    private LocalDate mirrorBeforeDate = LocalDate.of(2015, 1, 1);
 
     @Column(name = "requires_triage", nullable = false)
     private boolean requiresTriage = false;
@@ -114,6 +123,31 @@ public class Blog {
 
     public void setHostingMode(HostingMode hostingMode) {
         this.hostingMode = hostingMode;
+    }
+
+    public ActivityStatus getActivityStatus() {
+        return activityStatus;
+    }
+
+    public void setActivityStatus(ActivityStatus activityStatus) {
+        this.activityStatus = activityStatus;
+    }
+
+    public LocalDate getMirrorBeforeDate() {
+        return mirrorBeforeDate;
+    }
+
+    public void setMirrorBeforeDate(LocalDate mirrorBeforeDate) {
+        this.mirrorBeforeDate = mirrorBeforeDate;
+    }
+
+    public boolean shouldMirrorLocally(OffsetDateTime publishedAt) {
+        if (hostingMode == HostingMode.ARCHIVED_MIRROR) {
+            return true;
+        }
+        return publishedAt != null
+                && mirrorBeforeDate != null
+                && publishedAt.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate().isBefore(mirrorBeforeDate);
     }
 
     public boolean isRequiresTriage() {

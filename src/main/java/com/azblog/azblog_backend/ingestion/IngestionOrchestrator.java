@@ -2,8 +2,9 @@ package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
-import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.blog.IngestMethod;
 import com.azblog.azblog_backend.blog.SlugGenerator;
+import com.azblog.azblog_backend.media.MediaPreservationService;
 import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
@@ -15,9 +16,11 @@ import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Coordinates strategy-based ingestion, canonical URL deduplication, per-source triage policy,
@@ -35,6 +38,8 @@ public class IngestionOrchestrator {
     private final IngestionProperties properties;
     private final NoteworthyEvaluator noteworthyEvaluator;
     private final ContentExtractor contentExtractor;
+    private final MediaPreservationService mediaPreservationService;
+    private final WaybackCdxIngestionStrategy waybackStrategy;
 
     public IngestionOrchestrator(BlogRepository blogRepository,
                                  PostRepository postRepository,
@@ -42,7 +47,9 @@ public class IngestionOrchestrator {
                                  List<IngestionStrategy> strategies,
                                  IngestionProperties properties,
                                  NoteworthyEvaluator noteworthyEvaluator,
-                                 ContentExtractor contentExtractor) {
+                                 ContentExtractor contentExtractor,
+                                 MediaPreservationService mediaPreservationService,
+                                 WaybackCdxIngestionStrategy waybackStrategy) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -50,6 +57,8 @@ public class IngestionOrchestrator {
         this.properties = properties;
         this.noteworthyEvaluator = noteworthyEvaluator;
         this.contentExtractor = contentExtractor;
+        this.mediaPreservationService = mediaPreservationService;
+        this.waybackStrategy = waybackStrategy;
     }
 
     public synchronized List<IngestionResult> ingestAll() {
@@ -123,25 +132,60 @@ public class IngestionOrchestrator {
                         "No IngestionStrategy found for " + blog.getIngestMethod()));
 
         try {
-            Set<String> existingUrls = postRepository.findCanonicalUrlsByBlogId(blog.getId());
+            List<Post> existingPosts = postRepository.findByBlogId(blog.getId());
+            Set<String> existingUrls = new HashSet<>();
+            Set<String> existingDedupKeys = new HashSet<>();
+            Set<String> existingTitleDateKeys = new HashSet<>();
+            for (Post existing : existingPosts) {
+                existingUrls.add(existing.getCanonicalUrl());
+                existingDedupKeys.add(UrlNormalizer.dedupKey(existing.getCanonicalUrl()));
+                String tdKey = UrlNormalizer.titleDateKey(existing.getTitle(), existing.getPublishedAt());
+                if (tdKey != null) {
+                    existingTitleDateKeys.add(tdKey);
+                }
+            }
+
+            AtomicInteger fetched = new AtomicInteger();
             AtomicInteger saved = new AtomicInteger();
             AtomicInteger skipped = new AtomicInteger();
 
-            int fetchedCount = strategy.fetchAndConsume(blog, existingUrls, maxPosts, raw -> {
-                if (postRepository.existsByCanonicalUrl(raw.canonicalUrl())) {
+            Consumer<RawPost> onPost = raw -> {
+                String dedupKey = UrlNormalizer.dedupKey(raw.canonicalUrl());
+                String titleDateKey = UrlNormalizer.titleDateKey(raw.title(), raw.publishedAt());
+                if (existingDedupKeys.contains(dedupKey)
+                        || (titleDateKey != null && existingTitleDateKeys.contains(titleDateKey))
+                        || postRepository.existsByCanonicalUrl(raw.canonicalUrl())) {
                     skipped.incrementAndGet();
                     return;
                 }
                 persistNewPost(blog, raw);
+                existingUrls.add(raw.canonicalUrl());
+                existingDedupKeys.add(dedupKey);
+                if (titleDateKey != null) {
+                    existingTitleDateKeys.add(titleDateKey);
+                }
                 saved.incrementAndGet();
-            });
+            };
+
+            fetched.addAndGet(strategy.fetchAndConsume(blog, existingUrls, maxPosts, onPost));
+
+            if (blog.getIngestMethod() != IngestMethod.WAYBACK_CDX
+                    && blog.getExtractionConfig() != null
+                    && blog.getExtractionConfig().isArchiveBackfill()) {
+                int remaining = maxPosts <= 0 ? 0 : Math.max(0, maxPosts - saved.get());
+                if (maxPosts <= 0 || remaining > 0) {
+                    log.info("Running secondary Wayback backfill for '{}' (remaining limit={})",
+                            blog.getName(), maxPosts <= 0 ? "ALL" : remaining);
+                    fetched.addAndGet(waybackStrategy.fetchAndConsume(blog, existingUrls, remaining, onPost));
+                }
+            }
 
             blog.setLastCrawledAt(OffsetDateTime.now());
             blogRepository.save(blog);
 
             log.info("Ingested blog '{}': fetched={}, saved={}, skippedDuplicates={}",
-                    blog.getName(), fetchedCount, saved.get(), skipped.get());
-            return new IngestionResult(blog.getId(), blog.getName(), fetchedCount, saved.get(), skipped.get(), null);
+                    blog.getName(), fetched.get(), saved.get(), skipped.get());
+            return new IngestionResult(blog.getId(), blog.getName(), fetched.get(), saved.get(), skipped.get(), null);
         } catch (Exception e) {
             log.error("Ingestion failed for blog '{}': {}", blog.getName(), e.getMessage(), e);
             return new IngestionResult(blog.getId(), blog.getName(), 0, 0, 0, e.getMessage());
@@ -178,14 +222,25 @@ public class IngestionOrchestrator {
 
         Post savedPost = postRepository.save(post);
 
-        if (blog.getHostingMode() == HostingMode.ARCHIVED_MIRROR
+        ArchivedBody savedBody = null;
+        boolean shouldMirror = raw.waybackUrl() != null || blog.shouldMirrorLocally(raw.publishedAt());
+        if (shouldMirror
                 && raw.bodyMarkdown() != null
                 && !raw.bodyMarkdown().isBlank()) {
             ArchivedBody body = new ArchivedBody();
             body.setPost(savedPost);
             body.setBodyMarkdown(raw.bodyMarkdown());
             body.setWaybackTimestamp(raw.waybackTimestamp());
-            archivedBodyRepository.save(body);
+            savedBody = archivedBodyRepository.save(body);
+        }
+
+        if (shouldMirror) {
+            try {
+                mediaPreservationService.preserveMediaForPost(savedPost, savedBody);
+            } catch (Exception e) {
+                log.warn("Media preservation failed for post '{}' ({}): {}",
+                        savedPost.getTitle(), savedPost.getId(), e.getMessage());
+            }
         }
     }
 

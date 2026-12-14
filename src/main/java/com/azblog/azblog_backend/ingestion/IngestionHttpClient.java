@@ -37,7 +37,7 @@ public class IngestionHttpClient {
     }
 
     public String fetchUtf8(String url) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+        HttpRequest request = HttpRequest.newBuilder(createSafeUri(url))
                 .timeout(Duration.ofSeconds(properties.getHttpTimeoutSeconds()))
                 .header("User-Agent", properties.getUserAgent())
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7")
@@ -53,6 +53,55 @@ public class IngestionHttpClient {
         byte[] body = response.body();
         Charset charset = detectCharset(response.headers().firstValue("Content-Type")).orElse(StandardCharsets.UTF_8);
         return decodeBytes(body, charset);
+    }
+
+    public DownloadedBytes fetchBytes(String url, long maxBytes) throws IOException, InterruptedException {
+        return fetchBytes(url, maxBytes, properties.getHttpTimeoutSeconds());
+    }
+
+    public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(createSafeUri(url))
+                .timeout(Duration.ofSeconds(Math.max(1, timeoutSeconds)))
+                .header("User-Agent", properties.getUserAgent())
+                .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                .header("Accept-Language", "az,en-US;q=0.8,en;q=0.7")
+                .GET()
+                .build();
+
+        HttpResponse<byte[]> response = sendWithRetry(request, url);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("HTTP " + response.statusCode() + " fetching " + url);
+        }
+
+        String contentType = response.headers().firstValue("Content-Type").orElse("").trim();
+        String lowerCt = contentType.toLowerCase(java.util.Locale.ROOT);
+        if (lowerCt.startsWith("text/html")
+                || lowerCt.startsWith("text/plain")
+                || lowerCt.startsWith("application/xml")
+                || lowerCt.startsWith("application/xhtml+xml")
+                || lowerCt.startsWith("application/json")) {
+            throw new IOException("Non-image Content-Type '" + contentType + "' from " + url);
+        }
+
+        byte[] body = response.body();
+        if (body == null || body.length == 0) {
+            throw new IOException("Empty response body from " + url);
+        }
+        if (body.length > maxBytes) {
+            throw new IOException("Media exceeds max size (" + body.length + " > " + maxBytes + ") from " + url);
+        }
+        return new DownloadedBytes(body, contentType);
+    }
+
+    private URI createSafeUri(String url) throws IOException {
+        try {
+            return URI.create(url.trim().replace(" ", "%20"));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid URI: " + url, e);
+        }
+    }
+
+    public record DownloadedBytes(byte[] bytes, String contentType) {
     }
 
     private HttpResponse<byte[]> sendWithRetry(HttpRequest request, String url) throws IOException, InterruptedException {

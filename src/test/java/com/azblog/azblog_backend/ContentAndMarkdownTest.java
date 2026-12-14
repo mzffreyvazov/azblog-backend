@@ -91,4 +91,56 @@ class ContentAndMarkdownTest {
         assertThat(html).contains("<a href=\"https://example.az\"");
         assertThat(html).doesNotContain("<script>");
     }
+
+    @Test
+    void contentExtractorPreservesMeaningfulImagesAndCaptionsWhileStrippingTrackers() {
+        ContentExtractor extractor = new ContentExtractor();
+        String html = """
+                <html lang="az">
+                <body>
+                <article>
+                  <p>Azərbaycanda köhnə bloq mədəniyyəti haqqında uzun və ətraflı məqalə mətni burada davam edir.</p>
+                  <figure>
+                    <img src="/uploads/baku-1999.jpg" alt="Bakı küçəsi" />
+                    <figcaption>Bakı, 1999-cu il</figcaption>
+                  </figure>
+                  <img src="https://stats.wordpress.com/b.gif?v=noscript" width="1" height="1" />
+                  <img src="https://secure.gravatar.com/blavatar/abc123?s=32" />
+                  <p>İkinci abzas da kifayət qədər mətn ehtiva edir ki, Readability bunu əsas məzmun kimi qəbul etsin.</p>
+                </article>
+                </body>
+                </html>
+                """;
+
+        ContentExtractor.ExtractedContent extracted = extractor.extractFromHtml(
+                "https://example.az/2010/01/test/", html, null, false);
+
+        assertThat(extracted.markdown()).contains("https://example.az/uploads/baku-1999.jpg");
+        assertThat(extracted.markdown()).contains("Bakı, 1999-cu il");
+        assertThat(extracted.markdown()).doesNotContain("stats.wordpress.com");
+        assertThat(extracted.markdown()).doesNotContain("gravatar.com/blavatar");
+    }
+
+    @Test
+    void markdownRendererAllowsLocalMediaFiguresAndStripsExternalImages() {
+        MarkdownRendererService renderer = new MarkdownRendererService();
+        String hash = "a".repeat(64);
+        String md = """
+                Məqalənin giriş hissəsi.
+
+                ![Bakı](%s "Bakı, 1999")
+
+                ![Xarici](https://evil.example/track.png)
+
+                ![XSS](javascript:alert(1))
+                """.formatted("/media/" + hash + ".jpg");
+
+        String html = renderer.renderSafeHtml(md);
+        assertThat(html).contains("<figure class=\"reader-figure\">");
+        assertThat(html).contains("src=\"/media/" + hash + ".jpg\"");
+        assertThat(html).contains("loading=\"lazy\"");
+        assertThat(html).contains("<figcaption>Bakı, 1999</figcaption>");
+        assertThat(html).doesNotContain("evil.example");
+        assertThat(html).doesNotContain("javascript:");
+    }
 }

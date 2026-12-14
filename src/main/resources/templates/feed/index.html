@@ -35,7 +35,7 @@
         <article th:each="post : ${posts}" class="post-card">
 
             <!-- Active External Link Card -->
-            <a th:if="${post.blog.hostingMode.name() == 'EXTERNAL_LINK'}"
+            <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
                th:href="${post.canonicalUrl}"
                target="_blank"
                rel="noopener noreferrer"
@@ -80,8 +80,8 @@
                 </div>
             </a>
 
-            <!-- Archived Mirror Card -->
-            <a th:if="${post.blog.hostingMode.name() == 'ARCHIVED_MIRROR'}"
+            <!-- Archived / Historical Mirror Card -->
+            <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
                th:href="@{/posts/{id}(id=${post.id})}"
                class="post-card-link">
 
@@ -95,14 +95,15 @@
                          th:style="${post.coverImageUrl != null} ? 'display:none;' : 'display:flex;'">
                         <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
                         <div class="media-placeholder-meta">
-                            <span class="media-placeholder-tag">Wayback arxivi</span>
+                            <span class="media-placeholder-tag"
+                                  th:text="${post.waybackUrl != null} ? 'Wayback arxivi' : 'Tarixi güzgü'">Wayback arxivi</span>
                             <span class="media-placeholder-blog" th:text="${post.blog.name}">Əli Novruzov</span>
                         </div>
                     </div>
                 </div>
 
                 <div class="post-kicker">
-                    <span>/ arxiv</span>
+                    <span th:text="${post.waybackUrl != null} ? '/ arxiv' : '/ ' + ${azDates.domainLabel(post.blog.baseUrl)} + ' · güzgü'">/ arxiv</span>
                     <span th:if="${post.curationStatus.name() == 'FEATURED'}" class="post-kicker-featured">· Seçilmiş</span>
                 </div>
 

@@ -1,7 +1,13 @@
 package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.blog.ExtractionConfig;
+import com.azblog.azblog_backend.media.WaybackUrlResolver;
+import com.vladsch.flexmark.ast.Image;
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
+import com.vladsch.flexmark.parser.Parser;
+import com.vladsch.flexmark.util.ast.Node;
+import com.vladsch.flexmark.util.ast.NodeVisitor;
+import com.vladsch.flexmark.util.ast.VisitHandler;
 import net.dankito.readability4j.Article;
 import net.dankito.readability4j.Readability4J;
 import org.jsoup.Jsoup;
@@ -10,6 +16,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.safety.Safelist;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -28,6 +35,7 @@ public class ContentExtractor {
     private static final Pattern AZ_DIACRITIC = Pattern.compile("[əğşçöüıƏĞŞÇÖÜİ]");
     private static final List<String> FALLBACK_SELECTORS = List.of(
             "article",
+            "div.post-body",
             "div.post div.main",
             "div.entry-content",
             "div.post-content",
@@ -35,10 +43,17 @@ public class ContentExtractor {
             "main"
     );
 
+    private static final Pattern DIRECT_IMAGE_HREF = Pattern.compile(
+            ".*\\.(?:jpg|jpeg|png|gif|webp|avif)(?:\\?.*)?$",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private final FlexmarkHtmlConverter htmlToMdConverter;
+    private final Parser markdownParser;
 
     public ContentExtractor() {
         this.htmlToMdConverter = FlexmarkHtmlConverter.builder().build();
+        this.markdownParser = Parser.builder().build();
     }
 
     public ExtractedContent extractFromHtml(String url,
@@ -94,13 +109,14 @@ public class ContentExtractor {
         }
 
         Document cleanFragment = Jsoup.parseBodyFragment(articleHtml, url);
-        if (stripImages) {
-            cleanFragment.select("img, picture, div.wp-caption, figure").remove();
-        }
+        prepareImages(cleanFragment, url, stripImages);
+        Safelist safelist = stripImages
+                ? Safelist.relaxed().removeTags("img")
+                : Safelist.relaxed().addTags("figure", "figcaption");
         String sanitizedArticleHtml = Jsoup.clean(
                 cleanFragment.body().html(),
                 url,
-                Safelist.relaxed().removeTags("img")
+                safelist
         );
 
         String markdown = cleanMarkdown(htmlToMdConverter.convert(sanitizedArticleHtml));
@@ -117,6 +133,7 @@ public class ContentExtractor {
         }
         Document doc = Jsoup.parseBodyFragment(htmlFragment, baseUrl);
         removeBoilerplate(doc, stripImages);
+        prepareImages(doc, baseUrl, stripImages);
         doc.select("p").forEach(p -> {
             if (YOAST_BOILERPLATE.matcher(cleanText(p.text())).matches()) {
                 p.remove();
@@ -143,6 +160,7 @@ public class ContentExtractor {
                 if (candidate.isBlank()) {
                     candidate = meta.attr("content").trim();
                 }
+                candidate = WaybackUrlResolver.stripWaybackPrefix(candidate);
                 if (isUsableImageUrl(candidate)) {
                     return candidate;
                 }
@@ -156,8 +174,9 @@ public class ContentExtractor {
             return null;
         }
         Document doc = Jsoup.parseBodyFragment(htmlFragment);
-        for (Element img : doc.select("img[src]")) {
-            String src = img.attr("src").trim();
+        for (Element img : doc.select("img")) {
+            String src = pickBestImageSrc(img);
+            src = WaybackUrlResolver.stripWaybackPrefix(src);
             if (isUsableImageUrl(src)) {
                 return src;
             }
@@ -165,19 +184,164 @@ public class ContentExtractor {
         return null;
     }
 
+    public String extractFirstImageFromMarkdown(String markdown) {
+        if (markdown == null || markdown.isBlank()) {
+            return null;
+        }
+        Node document = markdownParser.parse(markdown);
+        String[] found = new String[1];
+        NodeVisitor visitor = new NodeVisitor(
+                new VisitHandler<>(Image.class, image -> {
+                    if (found[0] == null) {
+                        String url = image.getUrl().unescape();
+                        if (isUsableImageUrl(url)) {
+                            found[0] = url;
+                        }
+                    }
+                })
+        );
+        visitor.visit(document);
+        return found[0];
+    }
+
     public boolean isUsableImageUrl(String url) {
         if (url == null || url.isBlank()) {
             return false;
         }
-        String lower = url.toLowerCase(Locale.ROOT);
+        String lower = url.trim().toLowerCase(Locale.ROOT);
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
             return false;
         }
         return !lower.contains("gravatar.com/blavatar")
+                && !lower.contains("gravatar.com/avatar")
                 && !lower.contains("stats.wordpress.com")
+                && !lower.contains("pixel.wp.com")
                 && !lower.contains("botd.gif")
                 && !lower.contains("s.w.org")
+                && !lower.contains("w.org/images/core/emoji")
+                && !lower.contains("s0.wp.com")
+                && !lower.contains("feeds.feedburner.com")
+                && !lower.contains("doubleclick.net")
+                && !lower.contains("googlesyndication")
+                && !lower.contains("web.archive.org/_static/")
+                && !lower.contains("spacer.gif")
+                && !lower.contains("blank.gif")
+                && !lower.contains("1x1")
+                && !lower.contains("/smilies/")
+                && !lower.contains("/emoticons/")
                 && !lower.contains("favicon");
+    }
+
+    private void prepareImages(Document doc, String baseUrl, boolean stripImages) {
+        if (stripImages) {
+            doc.select("img, picture, div.wp-caption, figure").remove();
+            return;
+        }
+
+        for (Element picture : doc.select("picture")) {
+            Element img = picture.selectFirst("img");
+            if (img != null) {
+                picture.replaceWith(img);
+            } else {
+                picture.remove();
+            }
+        }
+
+        for (Element container : doc.select("figure, div.wp-caption")) {
+            Element img = container.selectFirst("img");
+            if (img == null) {
+                continue;
+            }
+            Element captionEl = container.selectFirst("figcaption, .wp-caption-text");
+            String caption = captionEl != null ? cleanText(captionEl.text()) : "";
+            if (!caption.isBlank()) {
+                if (img.attr("title").isBlank()) {
+                    img.attr("title", caption);
+                }
+                if (img.attr("alt").isBlank()) {
+                    img.attr("alt", caption);
+                }
+            }
+            if (captionEl != null) {
+                captionEl.remove();
+            }
+            container.unwrap();
+        }
+
+        for (Element img : doc.select("img")) {
+            if (isTinyTrackingAttr(img.attr("width")) || isTinyTrackingAttr(img.attr("height"))) {
+                img.remove();
+                continue;
+            }
+            String candidate = pickBestImageSrc(img);
+            String resolved = resolveUrl(img, candidate, baseUrl);
+            resolved = WaybackUrlResolver.stripWaybackPrefix(resolved);
+            if (!isUsableImageUrl(resolved)) {
+                img.remove();
+                continue;
+            }
+            img.attr("src", resolved);
+            img.removeAttr("srcset");
+            img.removeAttr("sizes");
+            img.removeAttr("style");
+            img.removeAttr("class");
+            img.removeAttr("data-orig-file");
+            img.removeAttr("data-src");
+            img.removeAttr("data-lazy-src");
+            img.removeAttr("loading");
+            img.removeAttr("decoding");
+            img.removeAttr("border");
+        }
+
+        for (Element link : doc.select("a[href]")) {
+            Element img = link.selectFirst("img");
+            if (img != null && link.childrenSize() == 1 && cleanText(link.text()).isEmpty()) {
+                String href = WaybackUrlResolver.stripWaybackPrefix(resolveUrl(link, link.attr("href"), baseUrl));
+                if (href != null && (DIRECT_IMAGE_HREF.matcher(href).matches()
+                        || href.contains("bp.blogspot.com")
+                        || href.contains("googleusercontent.com"))) {
+                    link.replaceWith(img);
+                }
+            }
+        }
+    }
+
+    private String pickBestImageSrc(Element img) {
+        for (String attr : List.of("data-orig-file", "data-src", "data-lazy-src", "src")) {
+            String val = img.attr(attr).trim();
+            if (!val.isBlank() && !val.toLowerCase(Locale.ROOT).startsWith("data:")) {
+                return val;
+            }
+        }
+        return "";
+    }
+
+    private String resolveUrl(Element el, String rawUrl, String baseUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return "";
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.startsWith("//")) {
+            return "https:" + trimmed;
+        }
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return trimmed;
+        }
+        try {
+            if (baseUrl != null && !baseUrl.isBlank()) {
+                return URI.create(baseUrl).resolve(trimmed).toString();
+            }
+        } catch (Exception ignored) {
+        }
+        return el.absUrl("src");
+    }
+
+    private boolean isTinyTrackingAttr(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String clean = value.trim().toLowerCase(Locale.ROOT).replace("px", "");
+        return "0".equals(clean) || "1".equals(clean);
     }
 
     public String buildExcerpt(String text) {

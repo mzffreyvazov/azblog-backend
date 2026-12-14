@@ -163,6 +163,7 @@ public class WordPressApiIngestionStrategy implements IngestionStrategy {
                 contentExtractor.extractFromFragment(canonicalUrl, contentHtml, false);
 
         String plainText = extracted.plainText();
+        String bodyMarkdown = extracted.markdown();
         String excerpt = extracted.excerpt();
         int wordCount = extracted.wordCount();
 
@@ -172,6 +173,7 @@ public class WordPressApiIngestionStrategy implements IngestionStrategy {
             excerpt = excerptExtracted.excerpt();
             if (plainText.isBlank()) {
                 plainText = excerptExtracted.plainText();
+                bodyMarkdown = excerptExtracted.markdown();
                 wordCount = excerptExtracted.wordCount();
             }
         }
@@ -191,7 +193,7 @@ public class WordPressApiIngestionStrategy implements IngestionStrategy {
                 publishedAt,
                 excerpt,
                 plainText,
-                null,
+                bodyMarkdown,
                 wordCount,
                 tags
         );

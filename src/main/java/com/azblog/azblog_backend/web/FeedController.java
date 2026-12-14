@@ -69,7 +69,7 @@ public class FeedController {
         if (post.getCurationStatus() == CurationStatus.REJECTED) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
         }
-        if (post.getBlog().getHostingMode() == HostingMode.EXTERNAL_LINK) {
+        if (post.getEffectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
             return "redirect:" + post.getCanonicalUrl();
         }
 

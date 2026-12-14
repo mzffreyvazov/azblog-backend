@@ -98,6 +98,7 @@ public class RssIngestionStrategy implements IngestionStrategy {
 
             String coverImageUrl = extractCoverImageFromEntry(entry, rssHtml);
             String plainText = extracted.plainText();
+            String bodyMarkdown = extracted.markdown();
             String excerpt = extracted.excerpt();
             int wordCount = extracted.wordCount();
 
@@ -113,6 +114,7 @@ public class RssIngestionStrategy implements IngestionStrategy {
                                 canonicalUrl, pageHtml, blog.getExtractionConfig(), false);
                         if (pageExtracted.plainText().length() > plainText.length()) {
                             plainText = pageExtracted.plainText();
+                            bodyMarkdown = pageExtracted.markdown();
                             excerpt = pageExtracted.excerpt();
                             wordCount = pageExtracted.wordCount();
                         }
@@ -136,7 +138,7 @@ public class RssIngestionStrategy implements IngestionStrategy {
                     publishedAt,
                     excerpt,
                     plainText,
-                    null,
+                    bodyMarkdown,
                     wordCount,
                     tags
             ));

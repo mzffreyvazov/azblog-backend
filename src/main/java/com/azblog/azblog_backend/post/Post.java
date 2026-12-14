@@ -1,6 +1,7 @@
 package com.azblog.azblog_backend.post;
 
 import com.azblog.azblog_backend.blog.Blog;
+import com.azblog.azblog_backend.blog.HostingMode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -79,6 +81,9 @@ public class Post {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
+
+    @Transient
+    private HostingMode effectiveHostingMode;
 
     public Long getId() {
         return id;
@@ -218,6 +223,19 @@ public class Post {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public HostingMode getEffectiveHostingMode() {
+        if (effectiveHostingMode != null) {
+            return effectiveHostingMode;
+        }
+        return blog != null && blog.getHostingMode() != null
+                ? blog.getHostingMode()
+                : HostingMode.EXTERNAL_LINK;
+    }
+
+    public void setEffectiveHostingMode(HostingMode effectiveHostingMode) {
+        this.effectiveHostingMode = effectiveHostingMode;
     }
 
     public OffsetDateTime getEffectivePublishedAt() {

@@ -536,6 +536,31 @@ a {
   padding-left: 1.4em;
 }
 
+.reader-body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 1.6em auto;
+  border: 1px solid var(--border);
+}
+
+.reader-figure {
+  margin: 1.8em 0;
+}
+
+.reader-figure img {
+  margin: 0 auto;
+}
+
+.reader-figure figcaption {
+  margin-top: 8px;
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .reader-tags {
   margin-top: 40px;
   padding-top: 20px;

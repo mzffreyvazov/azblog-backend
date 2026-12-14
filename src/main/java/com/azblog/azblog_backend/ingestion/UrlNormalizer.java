@@ -1,13 +1,16 @@
 package com.azblog.azblog_backend.ingestion;
 
 import java.net.URI;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * Normalizes URLs for canonical deduplication across HTTP/HTTPS and tracking parameters.
+ * Normalizes URLs for canonical deduplication across HTTP/HTTPS, Blogspot ccTLDs, and tracking parameters.
  */
 public final class UrlNormalizer {
 
@@ -15,6 +18,13 @@ public final class UrlNormalizer {
             "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
             "fbclid", "gclid", "mc_cid", "mc_eid"
     );
+
+    private static final Pattern BLOGSPOT_CCTLD = Pattern.compile(
+            "\\.blogspot\\.[a-z]{2,3}(?:\\.[a-z]{2})?$",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern NON_ALNUM_UNICODE = Pattern.compile("[^\\p{L}\\p{Nd}]+");
 
     private UrlNormalizer() {
     }
@@ -26,7 +36,7 @@ public final class UrlNormalizer {
         try {
             URI uri = URI.create(rawUrl.trim());
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
-            String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : null;
+            String host = uri.getHost() != null ? canonicalizeHost(uri.getHost()) : null;
             if (host == null) {
                 return rawUrl.trim();
             }
@@ -55,13 +65,14 @@ public final class UrlNormalizer {
             URI base = URI.create(blogBaseUrl.trim());
             URI target = URI.create(normalized);
             String baseScheme = base.getScheme();
-            if (baseScheme != null && target.getHost() != null
-                    && base.getHost() != null
-                    && target.getHost().equalsIgnoreCase(base.getHost())) {
+            String baseHost = base.getHost() != null ? canonicalizeHost(base.getHost()) : null;
+            String targetHost = target.getHost() != null ? canonicalizeHost(target.getHost()) : null;
+            if (baseScheme != null && targetHost != null && baseHost != null
+                    && stripWww(targetHost).equalsIgnoreCase(stripWww(baseHost))) {
                 return new URI(
                         baseScheme.toLowerCase(Locale.ROOT),
                         target.getRawUserInfo(),
-                        target.getHost(),
+                        baseHost,
                         target.getPort(),
                         target.getRawPath(),
                         target.getRawQuery(),
@@ -72,6 +83,53 @@ public final class UrlNormalizer {
         } catch (Exception e) {
             return normalized;
         }
+    }
+
+    public static String dedupKey(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return "";
+        }
+        String normalized = normalize(rawUrl);
+        try {
+            URI uri = URI.create(normalized);
+            String host = uri.getHost() != null ? stripWww(canonicalizeHost(uri.getHost())) : "";
+            String path = uri.getRawPath();
+            if (path == null || path.isEmpty()) {
+                path = "/";
+            } else if (path.length() > 1 && path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            String query = uri.getRawQuery();
+            return host + path + (query != null && !query.isBlank() ? "?" + query : "");
+        } catch (Exception e) {
+            return normalized.toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static String titleDateKey(String title, OffsetDateTime publishedAt) {
+        if (title == null || title.isBlank() || publishedAt == null) {
+            return null;
+        }
+        String normTitle = NON_ALNUM_UNICODE.matcher(title.toLowerCase(Locale.ROOT)).replaceAll("");
+        if (normTitle.isBlank()) {
+            return null;
+        }
+        return normTitle + "|" + publishedAt.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
+    }
+
+    public static String canonicalizeHost(String host) {
+        if (host == null || host.isBlank()) {
+            return "";
+        }
+        String lower = host.trim().toLowerCase(Locale.ROOT);
+        return BLOGSPOT_CCTLD.matcher(lower).replaceFirst(".blogspot.com");
+    }
+
+    private static String stripWww(String host) {
+        if (host == null) {
+            return "";
+        }
+        return host.startsWith("www.") ? host.substring(4) : host;
     }
 
     public static String extractHost(String rawUrl) {

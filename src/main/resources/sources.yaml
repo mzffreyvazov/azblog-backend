@@ -4,6 +4,7 @@ sources:
     feed_url: "https://bakuresearchinstitute.org/wp-json/wp/v2/posts"
     ingest_method: WORDPRESS_API
     hosting_mode: EXTERNAL_LINK
+    activity_status: ACTIVE
     requires_triage: false
     extraction_config:
       exclude_url_patterns:
@@ -14,6 +15,7 @@ sources:
     base_url: "http://alinovruzov.com/"
     ingest_method: WAYBACK_CDX
     hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
     requires_triage: true
     extraction_config:
       exclude_url_patterns:
@@ -32,6 +34,7 @@ sources:
     base_url: "https://rasional.org/"
     ingest_method: WAYBACK_CDX
     hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
     requires_triage: true
     extraction_config:
       wayback_to: "20220301"
@@ -50,3 +53,27 @@ sources:
         - "/author/"
         - "/comments/"
         - "/amp/"
+
+  - name: "İlkin Hacıyev"
+    author: "İlkin Hacıyev"
+    base_url: "https://ilkinhajiyev.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Araz Yusubov"
+    author: "Araz Yusubov"
+    base_url: "https://arazyusubov.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: ACTIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true

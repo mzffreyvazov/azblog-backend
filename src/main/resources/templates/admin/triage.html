@@ -17,6 +17,9 @@
             <form th:action="@{/admin/triage/refresh-metadata}" method="post">
                 <button type="submit" class="btn">Yazıları yenidən filtrə sal</button>
             </form>
+            <form th:action="@{/admin/media/backfill-all}" method="post">
+                <button type="submit" class="btn">Şəkilləri bərpa et (Hamısı)</button>
+            </form>
             <form th:action="@{/admin/ingest-all}" method="post">
                 <button type="submit" class="btn btn-accent">Bütün mənbələri yenilə</button>
             </form>
@@ -37,6 +40,7 @@
                     <div class="source-name" th:text="${b.name}">Mənbə</div>
                     <div class="source-meta">
                         <span th:text="${b.ingestMethod}">RSS</span> ·
+                        <span th:text="${b.activityStatus}">ACTIVE</span> ·
                         <span th:text="${b.requiresTriage} ? 'Keyfiyyət filtri aktiv' : 'Hamısı avtomatik dərc'">Rejim</span>
                         <span th:if="${b.lastCrawledAt != null}"
                               th:text="' · Son yoxlama: ' + ${azDates.fullDate(b.lastCrawledAt)}"></span>
@@ -50,9 +54,12 @@
                           th:action="@{/admin/ingest/{id}(id=${b.id}, limit=100)}" method="post">
                         <button type="submit" class="btn btn-primary">Son 100-ü çək</button>
                     </form>
-                    <form th:if="${b.ingestMethod.name() == 'WAYBACK_CDX'}"
+                    <form th:if="${b.ingestMethod.name() == 'WAYBACK_CDX' or b.ingestMethod.name() == 'BLOGGER_ATOM' or b.ingestMethod.name() == 'WORDPRESS_COM_API'}"
                           th:action="@{/admin/ingest/{id}(id=${b.id}, all='true')}" method="post">
                         <button type="submit" class="btn btn-primary">Hamısını çək</button>
+                    </form>
+                    <form th:action="@{/admin/media/backfill/{id}(id=${b.id})}" method="post">
+                        <button type="submit" class="btn">Şəkilləri bərpa et</button>
                     </form>
                 </div>
             </div>
@@ -89,7 +96,7 @@
                 <div class="triage-kicker">
                     <span th:if="${post.flaggedForReview}" class="noteworthy-badge">/ yoxlama</span>
                     <span th:text="${post.blog.name}">Mənbə</span> ·
-                    <span th:text="${post.blog.hostingMode.name() == 'ARCHIVED_MIRROR'} ? 'Arxiv güzgüsü' : 'Xarici keçid'">Rejim</span>
+                    <span th:text="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'} ? 'Yerli güzgü' : 'Xarici keçid'">Rejim</span>
                     <span th:if="${post.effectivePublishedAt != null}"
                           th:text="' · ' + ${azDates.fullDate(post.effectivePublishedAt)}"></span>
                     <span th:if="${post.wordCount != null and post.wordCount > 0}"
@@ -101,9 +108,9 @@
                 <h3 class="triage-title" th:text="${post.title}">Başlıq</h3>
                 <p class="triage-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
                 <div class="triage-links">
-                    <a th:if="${post.blog.hostingMode.name() == 'ARCHIVED_MIRROR'}"
+                    <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
                        th:href="@{/posts/{id}(id=${post.id})}">Yerli oxucu nüsxəsinə bax</a>
-                    <a th:if="${post.blog.hostingMode.name() == 'EXTERNAL_LINK'}"
+                    <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
                        th:href="${post.canonicalUrl}" target="_blank" rel="noopener noreferrer">Orijinal keçid ↗</a>
                     <a th:if="${post.waybackUrl != null}"
                        th:href="${post.waybackUrl}" target="_blank" rel="noopener noreferrer">Wayback nüsxəsi ↗</a>
