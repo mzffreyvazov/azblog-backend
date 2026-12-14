@@ -1,0 +1,23 @@
+sources:
+  - name: "Baku Research Institute"
+    base_url: "https://bakuresearchinstitute.org/"
+    feed_url: "https://bakuresearchinstitute.org/rss"
+    ingest_method: RSS
+    hosting_mode: EXTERNAL_LINK
+
+  - name: "Əli Novruzov"
+    author: "Əli Novruzov"
+    base_url: "http://alinovruzov.com/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    extraction_config:
+      exclude_url_patterns:
+        - "/tag/"
+        - "/category/"
+        - "/page/"
+        - "/feed/"
+        - "/wp-"
+        - "/author/"
+        - "/comments/"
+        - "/xmlrpc"
+        - "/osd.xml"

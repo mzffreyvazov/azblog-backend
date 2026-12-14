@@ -1,0 +1,113 @@
+package com.azblog.azblog_backend.web;
+
+import com.azblog.azblog_backend.blog.BlogRepository;
+import com.azblog.azblog_backend.ingestion.IngestionOrchestrator;
+import com.azblog.azblog_backend.ingestion.IngestionResult;
+import com.azblog.azblog_backend.post.CurationStatus;
+import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.triage.TriageService;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Controller
+@RequestMapping("/admin")
+public class AdminTriageController {
+
+    private final TriageService triageService;
+    private final BlogRepository blogRepository;
+    private final IngestionOrchestrator ingestionOrchestrator;
+    private final AzDateFormatter azDateFormatter;
+
+    public AdminTriageController(TriageService triageService,
+                                 BlogRepository blogRepository,
+                                 IngestionOrchestrator ingestionOrchestrator,
+                                 AzDateFormatter azDateFormatter) {
+        this.triageService = triageService;
+        this.blogRepository = blogRepository;
+        this.ingestionOrchestrator = ingestionOrchestrator;
+        this.azDateFormatter = azDateFormatter;
+    }
+
+    @ModelAttribute("azDates")
+    public AzDateFormatter azDates() {
+        return azDateFormatter;
+    }
+
+    @GetMapping("/triage")
+    public String triage(@RequestParam(name = "status", defaultValue = "PENDING") CurationStatus status,
+                         Model model) {
+        List<Post> posts = triageService.getPostsByStatus(status);
+        model.addAttribute("posts", posts);
+        model.addAttribute("activeStatus", status);
+        model.addAttribute("statusCounts", triageService.getStatusCounts());
+        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        model.addAttribute("activeMode", "");
+        model.addAttribute("activeSource", "");
+        model.addAttribute("query", "");
+        return "admin/triage";
+    }
+
+    @PostMapping("/ingest-all")
+    public String ingestAll(RedirectAttributes redirectAttributes) {
+        List<IngestionResult> results = ingestionOrchestrator.ingestAll();
+        String summary = results.stream()
+                .map(r -> r.isSuccess()
+                        ? String.format("%s: +%d yeni (oxundu: %d)", r.blogName(), r.savedCount(), r.fetchedCount())
+                        : String.format("%s: XƏTA (%s)", r.blogName(), r.errorMessage()))
+                .collect(Collectors.joining(" · "));
+        redirectAttributes.addFlashAttribute("flashMessage", "Mənbə yeniləndi — " + summary);
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/ingest/{blogId}")
+    public String ingestBlog(@PathVariable("blogId") Long blogId,
+                             RedirectAttributes redirectAttributes) {
+        IngestionResult result = ingestionOrchestrator.ingestBlog(blogId);
+        String msg = result.isSuccess()
+                ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d).",
+                        result.blogName(), result.savedCount(), result.fetchedCount(), result.skippedDuplicateCount())
+                : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
+        redirectAttributes.addFlashAttribute("flashMessage", msg);
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/triage/{id}/publish")
+    public String publish(@PathVariable("id") Long id,
+                          @RequestParam(name = "curatorNote", required = false) String curatorNote,
+                          @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                          RedirectAttributes redirectAttributes) {
+        Post post = triageService.updateStatus(id, CurationStatus.PUBLISHED, curatorNote);
+        redirectAttributes.addFlashAttribute("flashMessage", "Dərc edildi: " + post.getTitle());
+        return "redirect:/admin/triage?status=" + returnStatus.name();
+    }
+
+    @PostMapping("/triage/{id}/feature")
+    public String feature(@PathVariable("id") Long id,
+                          @RequestParam(name = "curatorNote", required = false) String curatorNote,
+                          @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                          RedirectAttributes redirectAttributes) {
+        Post post = triageService.updateStatus(id, CurationStatus.FEATURED, curatorNote);
+        redirectAttributes.addFlashAttribute("flashMessage", "Seçilmiş kimi dərc edildi: " + post.getTitle());
+        return "redirect:/admin/triage?status=" + returnStatus.name();
+    }
+
+    @PostMapping("/triage/{id}/reject")
+    public String reject(@PathVariable("id") Long id,
+                         @RequestParam(name = "curatorNote", required = false) String curatorNote,
+                         @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                         RedirectAttributes redirectAttributes) {
+        Post post = triageService.updateStatus(id, CurationStatus.REJECTED, curatorNote);
+        redirectAttributes.addFlashAttribute("flashMessage", "Rədd edildi: " + post.getTitle());
+        return "redirect:/admin/triage?status=" + returnStatus.name();
+    }
+}

@@ -1,0 +1,135 @@
+package com.azblog.azblog_backend.blog;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.OffsetDateTime;
+
+@Entity
+@Table(name = "blogs")
+public class Blog {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false, unique = true)
+    private String slug;
+
+    private String author;
+
+    @Column(name = "base_url", nullable = false, unique = true)
+    private String baseUrl;
+
+    @Column(name = "feed_url")
+    private String feedUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ingest_method", nullable = false)
+    private IngestMethod ingestMethod;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "hosting_mode", nullable = false)
+    private HostingMode hostingMode;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "extraction_config", columnDefinition = "jsonb")
+    private ExtractionConfig extractionConfig;
+
+    @Column(name = "last_crawled_at")
+    private OffsetDateTime lastCrawledAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt = OffsetDateTime.now();
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getSlug() {
+        return slug;
+    }
+
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
+
+    public String getAuthor() {
+        return author;
+    }
+
+    public void setAuthor(String author) {
+        this.author = author;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public String getFeedUrl() {
+        return feedUrl;
+    }
+
+    public void setFeedUrl(String feedUrl) {
+        this.feedUrl = feedUrl;
+    }
+
+    public IngestMethod getIngestMethod() {
+        return ingestMethod;
+    }
+
+    public void setIngestMethod(IngestMethod ingestMethod) {
+        this.ingestMethod = ingestMethod;
+    }
+
+    public HostingMode getHostingMode() {
+        return hostingMode;
+    }
+
+    public void setHostingMode(HostingMode hostingMode) {
+        this.hostingMode = hostingMode;
+    }
+
+    public ExtractionConfig getExtractionConfig() {
+        return extractionConfig;
+    }
+
+    public void setExtractionConfig(ExtractionConfig extractionConfig) {
+        this.extractionConfig = extractionConfig;
+    }
+
+    public OffsetDateTime getLastCrawledAt() {
+        return lastCrawledAt;
+    }
+
+    public void setLastCrawledAt(OffsetDateTime lastCrawledAt) {
+        this.lastCrawledAt = lastCrawledAt;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+}

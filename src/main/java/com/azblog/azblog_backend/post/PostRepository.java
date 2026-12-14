@@ -1,0 +1,67 @@
+package com.azblog.azblog_backend.post;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public interface PostRepository extends JpaRepository<Post, Long> {
+
+    boolean existsByCanonicalUrl(String canonicalUrl);
+
+    boolean existsBySlug(String slug);
+
+    @Query("SELECT p.canonicalUrl FROM Post p WHERE p.blog.id = :blogId")
+    Set<String> findCanonicalUrlsByBlogId(@Param("blogId") Long blogId);
+
+    @Query("""
+            SELECT p FROM Post p
+            JOIN FETCH p.blog b
+            WHERE p.id = :id
+            """)
+    Optional<Post> findByIdWithBlog(@Param("id") Long id);
+
+    @Query("""
+            SELECT p FROM Post p
+            JOIN FETCH p.blog b
+            WHERE p.curationStatus IN :statuses
+            ORDER BY CASE WHEN p.curationStatus = com.azblog.azblog_backend.post.CurationStatus.FEATURED THEN 0 ELSE 1 END,
+                     COALESCE(p.publishedAt, p.createdAt) DESC
+            """)
+    List<Post> findPublicPosts(@Param("statuses") Collection<CurationStatus> statuses);
+
+    @Query(value = """
+            SELECT p.id FROM posts p
+            WHERE p.curation_status IN (:statuses)
+              AND (
+                  p.title ILIKE :pattern
+                  OR COALESCE(p.excerpt, '') ILIKE :pattern
+                  OR COALESCE(p.raw_text, '') ILIKE :pattern
+              )
+            ORDER BY CASE WHEN p.curation_status = 'FEATURED' THEN 0 ELSE 1 END,
+                     COALESCE(p.published_at, p.created_at) DESC
+            """, nativeQuery = true)
+    List<Long> searchPublicPostIds(@Param("statuses") Collection<String> statuses,
+                                   @Param("pattern") String pattern);
+
+    @Query("""
+            SELECT p FROM Post p
+            JOIN FETCH p.blog b
+            WHERE p.id IN :ids
+            """)
+    List<Post> findAllByIdInWithBlog(@Param("ids") Collection<Long> ids);
+
+    @Query("""
+            SELECT p FROM Post p
+            JOIN FETCH p.blog b
+            WHERE p.curationStatus = :status
+            ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC
+            """)
+    List<Post> findByCurationStatusWithBlog(@Param("status") CurationStatus status);
+
+    long countByCurationStatus(CurationStatus status);
+}

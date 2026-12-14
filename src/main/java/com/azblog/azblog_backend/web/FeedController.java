@@ -1,0 +1,95 @@
+package com.azblog.azblog_backend.web;
+
+import com.azblog.azblog_backend.blog.Blog;
+import com.azblog.azblog_backend.blog.BlogRepository;
+import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.post.CurationStatus;
+import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostService;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@Controller
+public class FeedController {
+
+    private final PostService postService;
+    private final BlogRepository blogRepository;
+    private final AzDateFormatter azDateFormatter;
+
+    public FeedController(PostService postService,
+                          BlogRepository blogRepository,
+                          AzDateFormatter azDateFormatter) {
+        this.postService = postService;
+        this.blogRepository = blogRepository;
+        this.azDateFormatter = azDateFormatter;
+    }
+
+    @ModelAttribute("azDates")
+    public AzDateFormatter azDates() {
+        return azDateFormatter;
+    }
+
+    @GetMapping("/")
+    public String index(@RequestParam(name = "mode", defaultValue = "all") String mode,
+                        @RequestParam(name = "source", required = false) String source,
+                        @RequestParam(name = "q", required = false) String query,
+                        Model model) {
+        String normalizedMode = normalizeMode(mode);
+        HostingMode hostingMode = switch (normalizedMode) {
+            case "active" -> HostingMode.EXTERNAL_LINK;
+            case "archive" -> HostingMode.ARCHIVED_MIRROR;
+            default -> null;
+        };
+
+        List<Post> posts = postService.getPublicFeed(hostingMode, source, query);
+        List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
+
+        model.addAttribute("posts", posts);
+        model.addAttribute("blogs", blogs);
+        model.addAttribute("activeMode", normalizedMode);
+        model.addAttribute("activeSource", source != null ? source.trim() : "");
+        model.addAttribute("query", query != null ? query.trim() : "");
+        return "feed/index";
+    }
+
+    @GetMapping("/posts/{id}")
+    public String reader(@PathVariable("id") Long id, Model model) {
+        PostService.ArchivedPostView view = postService.getArchivedPostForReader(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        Post post = view.post();
+        if (post.getCurationStatus() == CurationStatus.REJECTED) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+        }
+        if (post.getBlog().getHostingMode() == HostingMode.EXTERNAL_LINK) {
+            return "redirect:" + post.getCanonicalUrl();
+        }
+
+        model.addAttribute("post", post);
+        model.addAttribute("archivedBody", view.archivedBody());
+        model.addAttribute("renderedHtml", view.renderedHtml());
+        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        model.addAttribute("activeMode", "archive");
+        model.addAttribute("activeSource", "");
+        model.addAttribute("query", "");
+        return "post/reader";
+    }
+
+    private String normalizeMode(String mode) {
+        if ("active".equalsIgnoreCase(mode)) {
+            return "active";
+        }
+        if ("archive".equalsIgnoreCase(mode)) {
+            return "archive";
+        }
+        return "all";
+    }
+}

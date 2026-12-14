@@ -1,0 +1,214 @@
+package com.azblog.azblog_backend.post;
+
+import com.azblog.azblog_backend.blog.Blog;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+@Entity
+@Table(name = "posts")
+public class Post {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "blog_id", nullable = false)
+    private Blog blog;
+
+    @Column(nullable = false)
+    private String title;
+
+    @Column(nullable = false, unique = true)
+    private String slug;
+
+    @Column(name = "canonical_url", nullable = false, unique = true)
+    private String canonicalUrl;
+
+    @Column(name = "wayback_url")
+    private String waybackUrl;
+
+    private String author;
+
+    @Column(name = "cover_image_url")
+    private String coverImageUrl;
+
+    @Column(name = "published_at")
+    private OffsetDateTime publishedAt;
+
+    private String excerpt;
+
+    @Column(name = "raw_text")
+    private String rawText;
+
+    @Column(name = "curator_note")
+    private String curatorNote;
+
+    @Column(name = "word_count")
+    private Integer wordCount;
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "tags", columnDefinition = "text[]")
+    private String[] tags;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "curation_status", nullable = false)
+    private CurationStatus curationStatus = CurationStatus.PENDING;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt = OffsetDateTime.now();
+
+    public Long getId() {
+        return id;
+    }
+
+    public Blog getBlog() {
+        return blog;
+    }
+
+    public void setBlog(Blog blog) {
+        this.blog = blog;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getSlug() {
+        return slug;
+    }
+
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
+
+    public String getCanonicalUrl() {
+        return canonicalUrl;
+    }
+
+    public void setCanonicalUrl(String canonicalUrl) {
+        this.canonicalUrl = canonicalUrl;
+    }
+
+    public String getWaybackUrl() {
+        return waybackUrl;
+    }
+
+    public void setWaybackUrl(String waybackUrl) {
+        this.waybackUrl = waybackUrl;
+    }
+
+    public String getAuthor() {
+        return author;
+    }
+
+    public void setAuthor(String author) {
+        this.author = author;
+    }
+
+    public String getCoverImageUrl() {
+        return coverImageUrl;
+    }
+
+    public void setCoverImageUrl(String coverImageUrl) {
+        this.coverImageUrl = coverImageUrl;
+    }
+
+    public OffsetDateTime getPublishedAt() {
+        return publishedAt;
+    }
+
+    public void setPublishedAt(OffsetDateTime publishedAt) {
+        this.publishedAt = publishedAt;
+    }
+
+    public String getExcerpt() {
+        return excerpt;
+    }
+
+    public void setExcerpt(String excerpt) {
+        this.excerpt = excerpt;
+    }
+
+    public String getRawText() {
+        return rawText;
+    }
+
+    public void setRawText(String rawText) {
+        this.rawText = rawText;
+    }
+
+    public String getCuratorNote() {
+        return curatorNote;
+    }
+
+    public void setCuratorNote(String curatorNote) {
+        this.curatorNote = curatorNote;
+    }
+
+    public Integer getWordCount() {
+        return wordCount;
+    }
+
+    public void setWordCount(Integer wordCount) {
+        this.wordCount = wordCount;
+    }
+
+    public String[] getTags() {
+        return tags;
+    }
+
+    public void setTags(String[] tags) {
+        this.tags = tags;
+    }
+
+    public List<String> getTagList() {
+        return tags == null ? Collections.emptyList() : Arrays.asList(tags);
+    }
+
+    public CurationStatus getCurationStatus() {
+        return curationStatus;
+    }
+
+    public void setCurationStatus(CurationStatus curationStatus) {
+        this.curationStatus = curationStatus;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public OffsetDateTime getEffectivePublishedAt() {
+        return publishedAt != null ? publishedAt : createdAt;
+    }
+
+    public String getDisplayAuthor() {
+        if (author != null && !author.isBlank()) {
+            return author;
+        }
+        if (blog != null && blog.getAuthor() != null && !blog.getAuthor().isBlank()) {
+            return blog.getAuthor();
+        }
+        return blog != null ? blog.getName() : "";
+    }
+}

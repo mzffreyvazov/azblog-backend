@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Redaksiya Triage — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+
+<main class="page-main">
+    <div class="admin-header">
+        <div>
+            <h1 class="admin-title">Redaksiya Triage</h1>
+            <p class="admin-subtitle">Mənbələrdən yeni yazıları çəkin, məzmunu yoxlayın və əsas səhifəyə buraxın.</p>
+        </div>
+        <form th:action="@{/admin/ingest-all}" method="post">
+            <button type="submit" class="btn btn-accent">Bütün mənbələri yenilə</button>
+        </form>
+    </div>
+
+    <div th:if="${flashMessage != null}" class="flash-banner" th:text="${flashMessage}">
+        Əməliyyat tamamlandı.
+    </div>
+
+    <section class="sources-panel" aria-label="Mənbələr">
+        <div class="sources-panel-head">
+            <h2>Qeydiyyatlı Mənbələr</h2>
+        </div>
+        <div class="sources-list">
+            <div th:each="b : ${blogs}" class="source-row">
+                <div>
+                    <div class="source-name" th:text="${b.name}">Mənbə</div>
+                    <div class="source-meta">
+                        <span th:text="${b.ingestMethod}">RSS</span> ·
+                        <span th:text="${b.hostingMode}">EXTERNAL_LINK</span>
+                        <span th:if="${b.lastCrawledAt != null}"
+                              th:text="' · Son yoxlama: ' + ${azDates.fullDate(b.lastCrawledAt)}"></span>
+                    </div>
+                </div>
+                <form th:action="@{/admin/ingest/{id}(id=${b.id})}" method="post">
+                    <button type="submit" class="btn">İndi çək</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <div class="status-tabs" role="tablist">
+        <a th:href="@{/admin/triage(status='PENDING')}"
+           class="status-tab"
+           th:classappend="${activeStatus.name() == 'PENDING'} ? ' is-active' : ''"
+           th:text="'Gözləyənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PENDING)} + ')'">Gözləyənlər</a>
+        <a th:href="@{/admin/triage(status='PUBLISHED')}"
+           class="status-tab"
+           th:classappend="${activeStatus.name() == 'PUBLISHED'} ? ' is-active' : ''"
+           th:text="'Dərc edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PUBLISHED)} + ')'">Dərc edilənlər</a>
+        <a th:href="@{/admin/triage(status='FEATURED')}"
+           class="status-tab"
+           th:classappend="${activeStatus.name() == 'FEATURED'} ? ' is-active' : ''"
+           th:text="'Seçilmişlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).FEATURED)} + ')'">Seçilmişlər</a>
+        <a th:href="@{/admin/triage(status='REJECTED')}"
+           class="status-tab"
+           th:classappend="${activeStatus.name() == 'REJECTED'} ? ' is-active' : ''"
+           th:text="'Rədd edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).REJECTED)} + ')'">Rədd edilənlər</a>
+    </div>
+
+    <div th:if="${#lists.isEmpty(posts)}" class="empty-state">
+        <h2>Bu növbədə yazı yoxdur</h2>
+        <p>Yuxarıdakı düymələrlə mənbələrdən yeni yazıları çəkə bilərsiniz.</p>
+    </div>
+
+    <div th:if="${!#lists.isEmpty(posts)}" class="triage-queue">
+        <div th:each="post : ${posts}" class="triage-item">
+            <div>
+                <div class="triage-kicker">
+                    <span th:text="${post.blog.name}">Mənbə</span> ·
+                    <span th:text="${post.blog.hostingMode.name() == 'ARCHIVED_MIRROR'} ? 'Arxiv güzgüsü' : 'Xarici keçid'">Rejim</span>
+                    <span th:if="${post.effectivePublishedAt != null}"
+                          th:text="' · ' + ${azDates.fullDate(post.effectivePublishedAt)}"></span>
+                    <span th:if="${post.wordCount != null and post.wordCount > 0}"
+                          th:text="' · ' + ${post.wordCount} + ' söz'"></span>
+                </div>
+                <h3 class="triage-title" th:text="${post.title}">Başlıq</h3>
+                <p class="triage-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
+                <div class="triage-links">
+                    <a th:if="${post.blog.hostingMode.name() == 'ARCHIVED_MIRROR'}"
+                       th:href="@{/posts/{id}(id=${post.id})}">Yerli oxucu nüsxəsinə bax</a>
+                    <a th:href="${post.canonicalUrl}" target="_blank" rel="noopener noreferrer">Orijinal keçid ↗</a>
+                    <a th:if="${post.waybackUrl != null}"
+                       th:href="${post.waybackUrl}" target="_blank" rel="noopener noreferrer">Wayback nüsxəsi ↗</a>
+                </div>
+            </div>
+
+            <form class="triage-actions" method="post">
+                <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
+                <input type="text"
+                       name="curatorNote"
+                       class="note-input"
+                       th:value="${post.curatorNote}"
+                       placeholder="Redaktor qeydi (istəyə bağlı)">
+                <div class="action-btn-row">
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/publish(id=${post.id})}"
+                            class="btn btn-primary">Publish</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/feature(id=${post.id})}"
+                            class="btn btn-accent">Feature</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/reject(id=${post.id})}"
+                            class="btn btn-danger">Reject</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>
