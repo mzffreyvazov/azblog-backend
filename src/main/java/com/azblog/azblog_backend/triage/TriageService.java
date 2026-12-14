@@ -8,6 +8,7 @@ import com.azblog.azblog_backend.post.PostService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,15 @@ public class TriageService {
 
     @Transactional(readOnly = true)
     public List<Post> getPostsByStatus(CurationStatus status) {
-        List<Post> posts = postRepository.findByCurationStatusWithBlog(status);
+        return getPostsByStatusAndAuthor(status, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Post> getPostsByStatusAndAuthor(CurationStatus status, String author) {
+        String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
+        List<Post> posts = cleanAuthor == null
+                ? postRepository.findByCurationStatusWithBlog(status)
+                : postRepository.findByCurationStatusAndEffectiveAuthorWithBlog(status, cleanAuthor);
         if (!posts.isEmpty()) {
             List<Long> ids = posts.stream().map(Post::getId).toList();
             Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
@@ -40,11 +49,32 @@ public class TriageService {
 
     @Transactional(readOnly = true)
     public Map<CurationStatus, Long> getStatusCounts() {
+        return getStatusCounts(null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<CurationStatus, Long> getStatusCounts(String author) {
+        String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
         Map<CurationStatus, Long> counts = new EnumMap<>(CurationStatus.class);
         for (CurationStatus status : CurationStatus.values()) {
-            counts.put(status, postRepository.countByCurationStatus(status));
+            long count = cleanAuthor == null
+                    ? postRepository.countByCurationStatus(status)
+                    : postRepository.countByCurationStatusAndEffectiveAuthor(status, cleanAuthor);
+            counts.put(status, count);
         }
         return counts;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthorOption> getAuthorsWithCounts() {
+        List<Object[]> rows = postRepository.findDistinctAuthorsWithCounts();
+        List<AuthorOption> options = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            if (row[0] != null) {
+                options.add(new AuthorOption(row[0].toString(), ((Number) row[1]).longValue()));
+            }
+        }
+        return options;
     }
 
     @Transactional
@@ -57,5 +87,8 @@ public class TriageService {
             post.setCuratorNote(trimmed.isEmpty() ? null : trimmed);
         }
         return postRepository.save(post);
+    }
+
+    public record AuthorOption(String name, long postCount) {
     }
 }

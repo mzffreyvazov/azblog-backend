@@ -16,7 +16,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -49,11 +51,15 @@ public class AdminTriageController {
 
     @GetMapping("/triage")
     public String triage(@RequestParam(name = "status", defaultValue = "PENDING") CurationStatus status,
+                         @RequestParam(name = "author", required = false) String author,
                          Model model) {
-        List<Post> posts = triageService.getPostsByStatus(status);
+        String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
+        List<Post> posts = triageService.getPostsByStatusAndAuthor(status, cleanAuthor);
         model.addAttribute("posts", posts);
         model.addAttribute("activeStatus", status);
-        model.addAttribute("statusCounts", triageService.getStatusCounts());
+        model.addAttribute("activeAuthor", cleanAuthor != null ? cleanAuthor : "");
+        model.addAttribute("authorOptions", triageService.getAuthorsWithCounts());
+        model.addAttribute("statusCounts", triageService.getStatusCounts(cleanAuthor));
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "");
         model.addAttribute("activeSource", "");
@@ -107,8 +113,11 @@ public class AdminTriageController {
                                     @RequestParam(name = "reExtract", defaultValue = "true") boolean reExtract,
                                     @RequestParam(name = "publishedOnly", defaultValue = "true") boolean publishedOnly,
                                     @RequestParam(name = "limit", defaultValue = "0") int limit,
+                                    @RequestParam(name = "forceReExtract", defaultValue = "false") boolean forceReExtract,
+                                    @RequestParam(name = "retryFailed", defaultValue = "true") boolean retryFailed,
                                     RedirectAttributes redirectAttributes) {
-        MediaBackfillService.BackfillSummary summary = mediaBackfillService.backfillBlog(blogId, reExtract, publishedOnly, limit);
+        MediaBackfillService.BackfillSummary summary = mediaBackfillService.backfillBlog(
+                blogId, reExtract, publishedOnly, limit, forceReExtract, retryFailed);
         redirectAttributes.addFlashAttribute("flashMessage",
                 String.format("%s şəkilləri bərpa edildi: %d yazı yoxlandı, %d şəkil saxlandı, %d xəta.",
                         summary.blogName(), summary.processedPosts(), summary.storedImages(), summary.failedImages()));
@@ -118,8 +127,11 @@ public class AdminTriageController {
     @PostMapping("/media/backfill-all")
     public String backfillAllMedia(@RequestParam(name = "reExtract", defaultValue = "true") boolean reExtract,
                                    @RequestParam(name = "publishedOnly", defaultValue = "true") boolean publishedOnly,
+                                   @RequestParam(name = "forceReExtract", defaultValue = "false") boolean forceReExtract,
+                                   @RequestParam(name = "retryFailed", defaultValue = "true") boolean retryFailed,
                                    RedirectAttributes redirectAttributes) {
-        List<MediaBackfillService.BackfillSummary> summaries = mediaBackfillService.backfillAll(reExtract, publishedOnly);
+        List<MediaBackfillService.BackfillSummary> summaries = mediaBackfillService.backfillAll(
+                reExtract, publishedOnly, forceReExtract, retryFailed);
         String msg = summaries.stream()
                 .map(s -> String.format("%s (+%d şəkil)", s.blogName(), s.storedImages()))
                 .collect(Collectors.joining(" · "));
@@ -131,29 +143,53 @@ public class AdminTriageController {
     public String publish(@PathVariable("id") Long id,
                           @RequestParam(name = "curatorNote", required = false) String curatorNote,
                           @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                          @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
                           RedirectAttributes redirectAttributes) {
         Post post = triageService.updateStatus(id, CurationStatus.PUBLISHED, curatorNote);
         redirectAttributes.addFlashAttribute("flashMessage", "Dərc edildi: " + post.getTitle());
-        return "redirect:/admin/triage?status=" + returnStatus.name();
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
     }
 
     @PostMapping("/triage/{id}/feature")
     public String feature(@PathVariable("id") Long id,
                           @RequestParam(name = "curatorNote", required = false) String curatorNote,
                           @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                          @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
                           RedirectAttributes redirectAttributes) {
         Post post = triageService.updateStatus(id, CurationStatus.FEATURED, curatorNote);
         redirectAttributes.addFlashAttribute("flashMessage", "Seçilmiş kimi dərc edildi: " + post.getTitle());
-        return "redirect:/admin/triage?status=" + returnStatus.name();
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
     }
 
     @PostMapping("/triage/{id}/reject")
     public String reject(@PathVariable("id") Long id,
                          @RequestParam(name = "curatorNote", required = false) String curatorNote,
                          @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                         @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
                          RedirectAttributes redirectAttributes) {
         Post post = triageService.updateStatus(id, CurationStatus.REJECTED, curatorNote);
         redirectAttributes.addFlashAttribute("flashMessage", "Rədd edildi: " + post.getTitle());
-        return "redirect:/admin/triage?status=" + returnStatus.name();
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+    }
+
+    @PostMapping("/triage/{id}/repair-media")
+    public String repairPostMedia(@PathVariable("id") Long id,
+                                  @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                                  @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                                  RedirectAttributes redirectAttributes) {
+        MediaBackfillService.PostRepairSummary summary = mediaBackfillService.repairPostMedia(id);
+        redirectAttributes.addFlashAttribute("flashMessage",
+                String.format("Şəkillər bərpa edildi (“%s”): %d şəkil saxlandı, %d xəta.",
+                        summary.postTitle(), summary.storedImages(), summary.failedImages()));
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+    }
+
+    private String buildTriageRedirectUrl(CurationStatus status, String author) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/admin/triage")
+                .queryParam("status", status.name());
+        if (author != null && !author.isBlank()) {
+            builder.queryParam("author", author.trim());
+        }
+        return builder.encode(StandardCharsets.UTF_8).toUriString();
     }
 }

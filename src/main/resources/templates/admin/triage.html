@@ -13,17 +13,6 @@
                 Keyfiyyət filtrindən keçən yazılar avtomatik dərc olunur; yalnız zəif və ya qısa kimi işarələnən yazılar burada yoxlanılır.
             </p>
         </div>
-        <div class="action-btn-row">
-            <form th:action="@{/admin/triage/refresh-metadata}" method="post">
-                <button type="submit" class="btn">Yazıları yenidən filtrə sal</button>
-            </form>
-            <form th:action="@{/admin/media/backfill-all}" method="post">
-                <button type="submit" class="btn">Şəkilləri bərpa et (Hamısı)</button>
-            </form>
-            <form th:action="@{/admin/ingest-all}" method="post">
-                <button type="submit" class="btn btn-accent">Bütün mənbələri yenilə</button>
-            </form>
-        </div>
     </div>
 
     <div th:if="${flashMessage != null}" class="flash-banner" th:text="${flashMessage}">
@@ -58,36 +47,82 @@
                           th:action="@{/admin/ingest/{id}(id=${b.id}, all='true')}" method="post">
                         <button type="submit" class="btn btn-primary">Hamısını çək</button>
                     </form>
-                    <form th:action="@{/admin/media/backfill/{id}(id=${b.id})}" method="post">
-                        <button type="submit" class="btn">Şəkilləri bərpa et</button>
-                    </form>
                 </div>
             </div>
         </div>
     </section>
 
-    <div class="status-tabs" role="tablist">
-        <a th:href="@{/admin/triage(status='PENDING')}"
-           class="status-tab"
-           th:classappend="${activeStatus.name() == 'PENDING'} ? ' is-active' : ''"
-           th:text="'Yoxlama gözləyənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PENDING)} + ')'">Yoxlama gözləyənlər</a>
-        <a th:href="@{/admin/triage(status='PUBLISHED')}"
-           class="status-tab"
-           th:classappend="${activeStatus.name() == 'PUBLISHED'} ? ' is-active' : ''"
-           th:text="'Dərc edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PUBLISHED)} + ')'">Dərc edilənlər</a>
-        <a th:href="@{/admin/triage(status='FEATURED')}"
-           class="status-tab"
-           th:classappend="${activeStatus.name() == 'FEATURED'} ? ' is-active' : ''"
-           th:text="'Seçilmişlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).FEATURED)} + ')'">Seçilmişlər</a>
-        <a th:href="@{/admin/triage(status='REJECTED')}"
-           class="status-tab"
-           th:classappend="${activeStatus.name() == 'REJECTED'} ? ' is-active' : ''"
-           th:text="'Rədd edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).REJECTED)} + ')'">Rədd edilənlər</a>
+    <div class="triage-toolbar">
+        <div class="status-tabs" role="tablist">
+            <a th:href="@{/admin/triage(status='PENDING', author=${activeAuthor != '' ? activeAuthor : null})}"
+               class="status-tab"
+               th:classappend="${activeStatus.name() == 'PENDING'} ? ' is-active' : ''"
+               th:text="'Yoxlama gözləyənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PENDING)} + ')'">Yoxlama gözləyənlər</a>
+            <a th:href="@{/admin/triage(status='PUBLISHED', author=${activeAuthor != '' ? activeAuthor : null})}"
+               class="status-tab"
+               th:classappend="${activeStatus.name() == 'PUBLISHED'} ? ' is-active' : ''"
+               th:text="'Dərc edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PUBLISHED)} + ')'">Dərc edilənlər</a>
+            <a th:href="@{/admin/triage(status='FEATURED', author=${activeAuthor != '' ? activeAuthor : null})}"
+               class="status-tab"
+               th:classappend="${activeStatus.name() == 'FEATURED'} ? ' is-active' : ''"
+               th:text="'Seçilmişlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).FEATURED)} + ')'">Seçilmişlər</a>
+            <a th:href="@{/admin/triage(status='REJECTED', author=${activeAuthor != '' ? activeAuthor : null})}"
+               class="status-tab"
+               th:classappend="${activeStatus.name() == 'REJECTED'} ? ' is-active' : ''"
+               th:text="'Rədd edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).REJECTED)} + ')'">Rədd edilənlər</a>
+        </div>
+
+        <div class="author-filter" id="authorFilter">
+            <div class="author-filter-controls">
+                <button type="button"
+                        class="author-dropdown-trigger"
+                        id="authorFilterTrigger"
+                        aria-haspopup="listbox"
+                        aria-expanded="false">
+                    <span class="author-trigger-label">Müəllif:</span>
+                    <span class="author-trigger-value"
+                          th:text="${activeAuthor != ''} ? ${activeAuthor} : 'Bütün müəlliflər'">Bütün müəlliflər</span>
+                    <span class="author-trigger-caret" aria-hidden="true">▾</span>
+                </button>
+                <a th:if="${activeAuthor != ''}"
+                   th:href="@{/admin/triage(status=${activeStatus.name()})}"
+                   class="author-clear-link"
+                   title="Müəllif filtrini sıfırla"
+                   aria-label="Müəllif filtrini sıfırla">×</a>
+            </div>
+
+            <div class="author-dropdown-menu" id="authorDropdownMenu" hidden>
+                <div class="author-search-wrap">
+                    <input type="search"
+                           id="authorSearchInput"
+                           class="author-search-input"
+                           placeholder="Müəllif axtar…"
+                           aria-label="Müəllif siyahısında axtar"
+                           autocomplete="off">
+                </div>
+                <div class="author-options-list" role="listbox">
+                    <a th:href="@{/admin/triage(status=${activeStatus.name()})}"
+                       class="author-option"
+                       th:classappend="${activeAuthor == ''} ? ' is-active' : ''">
+                        <span>Bütün müəlliflər</span>
+                    </a>
+                    <a th:each="opt : ${authorOptions}"
+                       th:href="@{/admin/triage(status=${activeStatus.name()}, author=${opt.name()})}"
+                       th:attr="data-author-name=${opt.name()}"
+                       class="author-option"
+                       th:classappend="${#strings.equalsIgnoreCase(activeAuthor, opt.name())} ? ' is-active' : ''">
+                        <span th:text="${opt.name()}">Müəllif</span>
+                        <span class="author-option-count" th:text="${opt.postCount()}">0</span>
+                    </a>
+                    <div id="authorEmptyMsg" class="author-empty-msg" hidden>Uyğun müəllif tapılmadı</div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <div th:if="${#lists.isEmpty(posts)}" class="empty-state">
         <h2>Bu bölmədə yazı yoxdur</h2>
-        <p>Yuxarıdakı düymələrlə mənbələrdən yeni yazıları çəkə və ya digər növbələrə baxa bilərsiniz.</p>
+        <p th:text="${activeAuthor != ''} ? 'Seçilmiş müəllif üçün bu statusda yazı tapılmadı.' : 'Yuxarıdakı düymələrlə mənbələrdən yeni yazıları çəkə və ya digər növbələrə baxa bilərsiniz.'"></p>
     </div>
 
     <div th:if="${!#lists.isEmpty(posts)}" class="triage-queue">
@@ -95,7 +130,8 @@
             <div>
                 <div class="triage-kicker">
                     <span th:if="${post.flaggedForReview}" class="noteworthy-badge">/ yoxlama</span>
-                    <span th:text="${post.blog.name}">Mənbə</span> ·
+                    <span th:text="${post.blog.name}">Mənbə</span>
+                    <span th:if="${post.hasDistinctAuthor()}" th:text="' · ' + ${post.displayAuthor}"></span> ·
                     <span th:text="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'} ? 'Yerli güzgü' : 'Xarici keçid'">Rejim</span>
                     <span th:if="${post.effectivePublishedAt != null}"
                           th:text="' · ' + ${azDates.fullDate(post.effectivePublishedAt)}"></span>
@@ -119,6 +155,7 @@
 
             <form class="triage-actions" method="post">
                 <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
+                <input type="hidden" name="returnAuthor" th:value="${activeAuthor}">
                 <input type="text"
                        name="curatorNote"
                        class="note-input"
@@ -135,12 +172,91 @@
                             th:formaction="@{/admin/triage/{id}/reject(id=${post.id})}"
                             class="btn btn-danger">Reject</button>
                 </div>
+                <button type="submit"
+                        th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR' or post.waybackUrl != null}"
+                        th:formaction="@{/admin/triage/{id}/repair-media(id=${post.id})}"
+                        class="btn btn-repair">Şəkilləri bərpa et</button>
             </form>
         </div>
     </div>
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
+
+<script>
+(function () {
+    const root = document.getElementById('authorFilter');
+    const trigger = document.getElementById('authorFilterTrigger');
+    const menu = document.getElementById('authorDropdownMenu');
+    const input = document.getElementById('authorSearchInput');
+    const emptyMsg = document.getElementById('authorEmptyMsg');
+    if (!root || !trigger || !menu || !input) return;
+
+    const options = Array.from(menu.querySelectorAll('.author-option[data-author-name]'));
+
+    function foldAz(str) {
+        return (str || '')
+            .toLocaleLowerCase('az')
+            .replace(/ə/g, 'a')
+            .replace(/ı/g, 'i')
+            .replace(/ö/g, 'o')
+            .replace(/ü/g, 'u')
+            .replace(/ğ/g, 'g')
+            .replace(/ş/g, 's')
+            .replace(/ç/g, 'c');
+    }
+
+    function openMenu() {
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        input.value = '';
+        filterOptions('');
+        setTimeout(() => input.focus(), 0);
+    }
+
+    function closeMenu() {
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+    }
+
+    function filterOptions(term) {
+        const raw = (term || '').trim().toLocaleLowerCase('az');
+        const folded = foldAz(raw).replace(/e/g, 'a');
+        let visible = 0;
+        for (const opt of options) {
+            const name = opt.getAttribute('data-author-name') || '';
+            const rawName = name.toLocaleLowerCase('az');
+            const foldedName = foldAz(name).replace(/e/g, 'a');
+            const match = !raw || rawName.includes(raw) || foldedName.includes(folded);
+            opt.hidden = !match;
+            if (match) visible++;
+        }
+        if (emptyMsg) {
+            emptyMsg.hidden = visible > 0;
+        }
+    }
+
+    trigger.addEventListener('click', function () {
+        if (menu.hidden) openMenu();
+        else closeMenu();
+    });
+
+    input.addEventListener('input', function () {
+        filterOptions(input.value);
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!root.contains(e.target)) closeMenu();
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !menu.hidden) {
+            closeMenu();
+            trigger.focus();
+        }
+    });
+})();
+</script>
 
 </body>
 </html>

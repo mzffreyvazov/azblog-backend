@@ -13,6 +13,8 @@ import org.jsoup.safety.Safelist;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Renders stored archival Markdown to sanitized HTML for the local reader route.
@@ -20,10 +22,16 @@ import java.util.List;
 @Service
 public class MarkdownRendererService {
 
+    private static final int MIN_EMPHASIS_NORMALIZE_CHARS = 120;
+    private static final double BOLD_UNWRAP_RATIO = 0.70;
+    private static final double ITALIC_UNWRAP_RATIO = 0.85;
+    private static final Pattern GALLERY_ATTR_LINE = Pattern.compile("(?m)^\\s*\\{#gallery-[^}]+\\}\\s*$");
+    private static final Set<String> HEADING_TAGS = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
+
     private static final Safelist READER_SAFELIST = Safelist.relaxed()
             .addTags("hr", "figure", "figcaption")
             .addAttributes("a", "target", "rel")
-            .addAttributes("img", "src", "alt", "title", "width", "height", "loading")
+            .addAttributes("img", "src", "alt", "title", "loading")
             .preserveRelativeLinks(true);
 
     private final Parser parser;
@@ -43,7 +51,8 @@ public class MarkdownRendererService {
         if (markdown == null || markdown.isBlank()) {
             return "";
         }
-        Node document = parser.parse(markdown);
+        String preparedMarkdown = GALLERY_ATTR_LINE.matcher(markdown).replaceAll("");
+        Node document = parser.parse(preparedMarkdown);
         String rawHtml = renderer.render(document);
         String cleaned = Jsoup.clean(rawHtml, "https://azblog.local", READER_SAFELIST,
                 new Document.OutputSettings().prettyPrint(false));
@@ -64,6 +73,8 @@ public class MarkdownRendererService {
             img.attr("loading", "lazy");
         }
 
+        normalizeExcessiveEmphasis(doc);
+
         for (Element p : doc.select("p")) {
             if (p.children().isEmpty() && p.text().trim().isEmpty()) {
                 p.remove();
@@ -71,31 +82,104 @@ public class MarkdownRendererService {
         }
 
         for (Element p : doc.select("p")) {
-            if (!p.text().trim().isEmpty()) {
-                continue;
-            }
             Element img = p.selectFirst("img");
             if (img == null || p.select("img").size() != 1) {
                 continue;
             }
-            Element content = (p.childrenSize() == 1 && "a".equals(p.child(0).tagName()))
-                    ? p.child(0)
-                    : img;
-            if (p.childrenSize() == 1 && (content == img || content.childrenSize() == 1)) {
-                Element figure = new Element("figure").addClass("reader-figure");
-                figure.appendChild(content.clone());
-                String caption = img.attr("title").trim();
-                if (!caption.isBlank()) {
-                    Element figImg = figure.selectFirst("img");
-                    if (figImg != null) {
-                        figImg.removeAttr("title");
-                    }
-                    figure.appendElement("figcaption").text(caption);
-                }
-                p.replaceWith(figure);
+            String text = p.text().trim();
+            boolean isStandaloneImage = text.isEmpty();
+            boolean isColonGalleryCaption = text.startsWith(":");
+            if (!isStandaloneImage && !isColonGalleryCaption) {
+                continue;
             }
+
+            Element mediaNode = null;
+            if (p.childrenSize() == 1) {
+                Element child = p.child(0);
+                if (child == img || ("a".equals(child.tagName()) && child.childrenSize() == 1 && child.selectFirst("img") == img)) {
+                    mediaNode = child;
+                }
+            }
+            if (mediaNode == null) {
+                continue;
+            }
+
+            Element figure = new Element("figure").addClass("reader-figure");
+            figure.appendChild(mediaNode.clone());
+
+            String caption = isColonGalleryCaption
+                    ? text.substring(1).trim()
+                    : img.attr("title").trim();
+            if (!caption.isBlank()) {
+                Element figImg = figure.selectFirst("img");
+                if (figImg != null) {
+                    figImg.removeAttr("title");
+                }
+                figure.appendElement("figcaption").text(caption);
+            }
+            p.replaceWith(figure);
         }
 
         return doc.body().html();
+    }
+
+    private void normalizeExcessiveEmphasis(Document doc) {
+        int totalChars = nonWhitespaceLength(doc.body().text());
+        if (totalChars < MIN_EMPHASIS_NORMALIZE_CHARS) {
+            return;
+        }
+
+        int boldChars = 0;
+        for (Element el : doc.select("strong, b")) {
+            if (hasAncestorTag(el, Set.of("strong", "b")) || hasAncestorTag(el, HEADING_TAGS)) {
+                continue;
+            }
+            boldChars += nonWhitespaceLength(el.text());
+        }
+        if ((double) boldChars / totalChars >= BOLD_UNWRAP_RATIO) {
+            for (Element el : doc.select("strong, b")) {
+                if (!hasAncestorTag(el, HEADING_TAGS)) {
+                    el.unwrap();
+                }
+            }
+        }
+
+        int italicChars = 0;
+        Set<String> italicExemptParents = Set.of("h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption");
+        for (Element el : doc.select("em, i")) {
+            if (hasAncestorTag(el, Set.of("em", "i")) || hasAncestorTag(el, italicExemptParents)) {
+                continue;
+            }
+            italicChars += nonWhitespaceLength(el.text());
+        }
+        if ((double) italicChars / totalChars >= ITALIC_UNWRAP_RATIO) {
+            for (Element el : doc.select("em, i")) {
+                if (!hasAncestorTag(el, italicExemptParents)) {
+                    el.unwrap();
+                }
+            }
+        }
+    }
+
+    private boolean hasAncestorTag(Element el, Set<String> tagNames) {
+        for (Element parent : el.parents()) {
+            if (tagNames.contains(parent.tagName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int nonWhitespaceLength(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                count++;
+            }
+        }
+        return count;
     }
 }

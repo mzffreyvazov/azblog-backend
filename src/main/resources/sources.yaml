@@ -18,6 +18,7 @@ sources:
     activity_status: ARCHIVED_ONLY
     requires_triage: true
     extraction_config:
+      content_selector: "article div.entry-content, div.entry-content, div.post div.main"
       exclude_url_patterns:
         - "/tag/"
         - "/category/"
@@ -38,6 +39,7 @@ sources:
     requires_triage: true
     extraction_config:
       wayback_to: "20220301"
+      content_selector: "article div.entry-content, div.entry-content"
       include_url_patterns:
         - "/columns/"
         - "/translations/"
@@ -64,6 +66,7 @@ sources:
     requires_triage: true
     extraction_config:
       archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
       exclude_url_patterns:
         - "/search/"
         - "/p/"

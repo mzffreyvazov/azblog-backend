@@ -9,14 +9,17 @@
     <div class="feed-status-bar">
         <h1 class="feed-heading">
             <span th:if="${query != null and !query.isEmpty()}" th:text="'Axtarış: “' + ${query} + '”'">Axtarış</span>
-            <span th:if="${(query == null or query.isEmpty()) and activeSource != null and !activeSource.isEmpty()}">Mənbə seçimi</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'active'}">Aktiv bloqlar</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'archive'}">Arxiv güzgülər</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'all'}">Seçilmiş yazılar</span>
+            <span th:if="${(query == null or query.isEmpty()) and activeAuthor != null and !activeAuthor.isEmpty()}"
+                  th:text="'Müəllif: ' + ${activeAuthor}">Müəllif</span>
+            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and activeSource != null and !activeSource.isEmpty()}"
+                  th:text="'Mənbə: ' + ${activeSourceName}">Mənbə seçimi</span>
+            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'active'}">Aktiv bloqlar</span>
+            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'archive'}">Arxiv güzgülər</span>
+            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'all'}">Seçilmiş yazılar</span>
         </h1>
         <div class="feed-count">
             <span th:text="${#lists.size(posts)} + ' yazı'">0 yazı</span>
-            <a th:if="${(query != null and !query.isEmpty()) or (activeSource != null and !activeSource.isEmpty()) or activeMode != 'all'}"
+            <a th:if="${(query != null and !query.isEmpty()) or (activeAuthor != null and !activeAuthor.isEmpty()) or (activeSource != null and !activeSource.isEmpty()) or activeMode != 'all'}"
                th:href="@{/}"
                class="clear-filter-link">Hamısını göstər</a>
         </div>

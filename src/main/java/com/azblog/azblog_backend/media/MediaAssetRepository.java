@@ -19,5 +19,8 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     @Query("SELECT DISTINCT m.post.id FROM MediaAsset m WHERE m.post.blog.id = :blogId")
     Set<Long> findPostIdsWithMediaByBlogId(@Param("blogId") Long blogId);
 
+    @Query("SELECT DISTINCT m.post.id FROM MediaAsset m WHERE m.post.blog.id = :blogId AND m.status = com.azblog.azblog_backend.media.MediaStatus.FAILED")
+    Set<Long> findPostIdsWithFailedMediaByBlogId(@Param("blogId") Long blogId);
+
     long countByStatus(MediaStatus status);
 }

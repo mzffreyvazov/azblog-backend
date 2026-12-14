@@ -40,6 +40,7 @@ public class FeedController {
     @GetMapping("/")
     public String index(@RequestParam(name = "mode", defaultValue = "all") String mode,
                         @RequestParam(name = "source", required = false) String source,
+                        @RequestParam(name = "author", required = false) String author,
                         @RequestParam(name = "q", required = false) String query,
                         Model model) {
         String normalizedMode = normalizeMode(mode);
@@ -49,15 +50,35 @@ public class FeedController {
             default -> null;
         };
 
-        List<Post> posts = postService.getPublicFeed(hostingMode, source, query);
+        List<Post> posts = postService.getPublicFeed(hostingMode, source, author, query);
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
+        String cleanSource = source != null ? source.trim() : "";
+        String activeSourceName = blogs.stream()
+                .filter(b -> !cleanSource.isEmpty() && cleanSource.equalsIgnoreCase(b.getSlug()))
+                .map(Blog::getName)
+                .findFirst()
+                .orElse(cleanSource);
 
         model.addAttribute("posts", posts);
         model.addAttribute("blogs", blogs);
         model.addAttribute("activeMode", normalizedMode);
-        model.addAttribute("activeSource", source != null ? source.trim() : "");
+        model.addAttribute("activeSource", cleanSource);
+        model.addAttribute("activeSourceName", activeSourceName);
+        model.addAttribute("activeAuthor", author != null ? author.trim() : "");
         model.addAttribute("query", query != null ? query.trim() : "");
         return "feed/index";
+    }
+
+    @GetMapping("/authors")
+    public String authors(Model model) {
+        model.addAttribute("authors", postService.getPublicAuthors());
+        model.addAttribute("sources", postService.getPublicSources());
+        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        model.addAttribute("activeMode", "authors");
+        model.addAttribute("activeSource", "");
+        model.addAttribute("activeAuthor", "");
+        model.addAttribute("query", "");
+        return "authors/index";
     }
 
     @GetMapping("/posts/{id}")
@@ -79,6 +100,7 @@ public class FeedController {
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "archive");
         model.addAttribute("activeSource", "");
+        model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
         return "post/reader";
     }

@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -29,16 +30,24 @@ public class ContentExtractor {
 
     private static final int EXCERPT_MAX_CHARS = 220;
     private static final int MIN_READABILITY_CHARS = 80;
+    private static final int MIN_EXPLICIT_SELECTOR_CHARS = 15;
     private static final Pattern YOAST_BOILERPLATE = Pattern.compile(
             "The post .* appeared first on .*", Pattern.CASE_INSENSITIVE);
     private static final Pattern MULTI_NEWLINES = Pattern.compile("\\n{3,}");
+    private static final Pattern STANDALONE_BR_LINE = Pattern.compile("(?m)^\\s*<br\\s*/?>\\s*$");
     private static final Pattern AZ_DIACRITIC = Pattern.compile("[əğşçöüıƏĞŞÇÖÜİ]");
+    private static final Set<String> GENERIC_AUTHORS = Set.of(
+            "admin", "administrator", "unknown", "anonymous", "author", "user", "blogger", "editor"
+    );
     private static final List<String> FALLBACK_SELECTORS = List.of(
-            "article",
-            "div.post-body",
-            "div.post div.main",
+            "#Blog1 .post-body",
+            "div.post-body[id^='post-body-']",
+            "article div.entry-content",
             "div.entry-content",
             "div.post-content",
+            "div.post div.main",
+            "div.post-body",
+            "article",
             "div.main",
             "main"
     );
@@ -73,11 +82,14 @@ public class ContentExtractor {
         if (config != null && config.getContentSelector() != null && !config.getContentSelector().isBlank()) {
             Element custom = doc.selectFirst(config.getContentSelector());
             if (custom != null) {
-                articleHtml = custom.html();
+                String customText = cleanText(custom.text());
+                if (customText.length() >= MIN_EXPLICIT_SELECTOR_CHARS || custom.selectFirst("img") != null) {
+                    articleHtml = custom.html();
+                }
             }
         }
 
-        if (articleHtml == null || Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_READABILITY_CHARS) {
+        if (articleHtml == null) {
             Readability4J readability = new Readability4J(url, doc.outerHtml());
             Article article = readability.parse();
             if (article != null) {
@@ -91,12 +103,13 @@ public class ContentExtractor {
             }
         }
 
-        if (articleHtml == null || Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_READABILITY_CHARS) {
+        if (articleHtml == null || Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_EXPLICIT_SELECTOR_CHARS) {
             for (String selector : FALLBACK_SELECTORS) {
                 Element candidate = doc.selectFirst(selector);
                 if (candidate != null) {
                     String candidateText = cleanText(candidate.text());
-                    if (candidateText.length() >= MIN_READABILITY_CHARS) {
+                    if (candidateText.length() >= MIN_READABILITY_CHARS
+                            || (articleHtml == null && candidateText.length() >= MIN_EXPLICIT_SELECTOR_CHARS)) {
                         articleHtml = candidate.html();
                         break;
                     }
@@ -110,6 +123,8 @@ public class ContentExtractor {
 
         Document cleanFragment = Jsoup.parseBodyFragment(articleHtml, url);
         prepareImages(cleanFragment, url, stripImages);
+        removeEmptyLinks(cleanFragment);
+        normalizeExcessiveEmphasis(cleanFragment);
         Safelist safelist = stripImages
                 ? Safelist.relaxed().removeTags("img")
                 : Safelist.relaxed().addTags("figure", "figcaption");
@@ -134,6 +149,8 @@ public class ContentExtractor {
         Document doc = Jsoup.parseBodyFragment(htmlFragment, baseUrl);
         removeBoilerplate(doc, stripImages);
         prepareImages(doc, baseUrl, stripImages);
+        removeEmptyLinks(doc);
+        normalizeExcessiveEmphasis(doc);
         doc.select("p").forEach(p -> {
             if (YOAST_BOILERPLATE.matcher(cleanText(p.text())).matches()) {
                 p.remove();
@@ -234,7 +251,7 @@ public class ContentExtractor {
 
     private void prepareImages(Document doc, String baseUrl, boolean stripImages) {
         if (stripImages) {
-            doc.select("img, picture, div.wp-caption, figure").remove();
+            doc.select("img, picture, div.wp-caption, figure, dl.gallery-item, dl.wp-caption").remove();
             return;
         }
 
@@ -247,12 +264,12 @@ public class ContentExtractor {
             }
         }
 
-        for (Element container : doc.select("figure, div.wp-caption")) {
+        for (Element container : doc.select("figure, div.wp-caption, dl.gallery-item, dl.wp-caption")) {
             Element img = container.selectFirst("img");
             if (img == null) {
                 continue;
             }
-            Element captionEl = container.selectFirst("figcaption, .wp-caption-text");
+            Element captionEl = container.selectFirst("figcaption, .wp-caption-text, dd");
             String caption = captionEl != null ? cleanText(captionEl.text()) : "";
             if (!caption.isBlank()) {
                 if (img.attr("title").isBlank()) {
@@ -264,6 +281,10 @@ public class ContentExtractor {
             }
             if (captionEl != null) {
                 captionEl.remove();
+            }
+            Element dt = container.selectFirst("dt");
+            if (dt != null) {
+                dt.unwrap();
             }
             container.unwrap();
         }
@@ -388,11 +409,14 @@ public class ContentExtractor {
             }
             boolean firstHasAz = AZ_DIACRITIC.matcher(firstHalf).find();
             boolean secondHasAz = AZ_DIACRITIC.matcher(secondHalf).find();
-            if (!firstHasAz && secondHasAz && initialsMatch(firstHalf, secondHalf)) {
+            if (!firstHasAz && secondHasAz && bilingualNamesMatch(tokens, half, firstHalf, secondHalf)) {
                 return secondHalf;
             }
-            if (firstHasAz && !secondHasAz && initialsMatch(firstHalf, secondHalf)) {
+            if (firstHasAz && !secondHasAz && bilingualNamesMatch(tokens, half, firstHalf, secondHalf)) {
                 return firstHalf;
+            }
+            if (foldForAuthorMatch(firstHalf).equals(foldForAuthorMatch(secondHalf))) {
+                return secondHalf;
             }
         }
         int baiIdx = cleaned.indexOf(" BAİ ");
@@ -400,6 +424,66 @@ public class ContentExtractor {
             return cleaned.substring(baiIdx + 1).trim();
         }
         return cleaned;
+    }
+
+    /**
+     * Resolves a canonical post author using {@code blogAuthor} to collapse generic usernames
+     * (e.g. {@code Admin}, {@code ilkinhajiyev}) and ASCII/diacritic variants.
+     */
+    public String resolveCanonicalAuthor(String rawAuthor, String blogAuthor) {
+        String normalized = normalizeAuthor(rawAuthor);
+        String normalizedBlog = normalizeAuthor(blogAuthor);
+        if (normalizedBlog.isBlank()) {
+            if (normalized.isBlank() || GENERIC_AUTHORS.contains(normalized.toLowerCase(Locale.ROOT))) {
+                return "";
+            }
+            return normalized;
+        }
+        if (normalized.isBlank() || GENERIC_AUTHORS.contains(normalized.toLowerCase(Locale.ROOT))) {
+            return normalizedBlog;
+        }
+        String foldedRaw = foldForAuthorMatch(normalized);
+        String foldedBlog = foldForAuthorMatch(normalizedBlog);
+        if (foldedRaw.equals(foldedBlog)) {
+            return normalizedBlog;
+        }
+        if (!normalized.contains(" ")) {
+            String[] blogTokens = normalizedBlog.toLowerCase(Locale.ROOT).split("\\s+");
+            if (blogTokens.length > 0) {
+                String foldedFirstToken = foldForAuthorMatch(blogTokens[0]);
+                if (foldedFirstToken.length() >= 3 && foldedRaw.startsWith(foldedFirstToken)) {
+                    return normalizedBlog;
+                }
+            }
+        }
+        return normalized;
+    }
+
+    private boolean bilingualNamesMatch(String[] tokens, int half, String firstHalf, String secondHalf) {
+        if (half < 2) {
+            return foldForAuthorMatch(firstHalf).equals(foldForAuthorMatch(secondHalf));
+        }
+        if (initialsMatch(tokens[0], tokens[half])
+                && initialsMatch(tokens[half - 1], tokens[tokens.length - 1])) {
+            return true;
+        }
+        return foldForAuthorMatch(tokens[half - 1]).equals(foldForAuthorMatch(tokens[tokens.length - 1]));
+    }
+
+    private String foldForAuthorMatch(String input) {
+        if (input == null || input.isBlank()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(input.length());
+        String lower = input.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (!Character.isLetterOrDigit(c)) {
+                continue;
+            }
+            sb.append(foldInitial(c));
+        }
+        return sb.toString();
     }
 
     private String joinTokens(String[] tokens, int from, int to) {
@@ -422,12 +506,12 @@ public class ContentExtractor {
 
     private char foldInitial(char c) {
         return switch (Character.toLowerCase(c)) {
-            case 'ə' -> 'e';
-            case 'ğ' -> 'g';
-            case 'ş' -> 's';
-            case 'ç' -> 'c';
-            case 'ö' -> 'o';
-            case 'ü' -> 'u';
+            case 'ə', 'a', 'e' -> 'e';
+            case 'ğ', 'g', 'q' -> 'g';
+            case 'ş', 's' -> 's';
+            case 'ç', 'c', 'j' -> 'c';
+            case 'ö', 'o' -> 'o';
+            case 'ü', 'u' -> 'u';
             case 'ı', 'İ', 'i' -> 'i';
             default -> Character.toLowerCase(c);
         };
@@ -445,11 +529,90 @@ public class ContentExtractor {
                 "script, style, noscript, iframe, svg, form, nav, footer, aside, " +
                 "#wm-ipp-base, #wm-ipp, #donato, .wpadvert, #jp-post-flair, .sharedaddy, " +
                 ".robots-nocontent, #comments, .comments, ol.commentlist, #respond, .post-likes-widget, " +
-                ".m-a-box-container, .molongui-authorship-box, .oceanwp-social-share, .entry-share, .related-posts"
+                ".m-a-box-container, .molongui-authorship-box, .oceanwp-social-share, .entry-share, " +
+                ".related-posts, #related-posts, #jp-relatedposts, .jp-relatedposts, .jetpack-likes-widget-wrapper, " +
+                ".entry-footer, .post-navigation, .nav-links, #author-bio, .author-bio, " +
+                "#right-sidebar, #left-sidebar, #secondary, .widget-area, " +
+                ".PopularPosts, #PopularPosts1, .widget.PopularPosts, .FeaturedPost, #FeaturedPost1, .widget.FeaturedPost, " +
+                "[id^='post-snippet-'], .post-snippet, .snippet-container, .snippet-fade, " +
+                ".BlogArchive, #BlogArchive1, .widget.Label, .widget.Profile, .widget.BlogSearch, .widget.FollowByEmail, " +
+                ".post-footer, .post-bottom, .post-labels, .post-share-buttons, .post-sharing, .sharing, " +
+                ".share-buttons-container, .blog-pager, #blog-pager, .feed-links, .blog-feeds, .post-feeds, " +
+                ".jump-link, .comments-content, .comment-form, .comment-thread, " +
+                ".sidebar, #sidebar, .sidebar-container, #sidebar-wrapper, .sidebar-wrapper"
         ).remove();
         if (stripImages) {
             doc.select("img, picture").remove();
         }
+    }
+
+    private void removeEmptyLinks(Document doc) {
+        for (Element link : doc.select("a")) {
+            if (cleanText(link.text()).isEmpty() && link.selectFirst("img") == null) {
+                link.remove();
+            }
+        }
+    }
+
+    private void normalizeExcessiveEmphasis(Document doc) {
+        int totalChars = nonWhitespaceLength(doc.body().text());
+        if (totalChars < 120) {
+            return;
+        }
+
+        Set<String> headingTags = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
+        int boldChars = 0;
+        for (Element el : doc.select("strong, b")) {
+            if (hasAncestorTag(el, Set.of("strong", "b")) || hasAncestorTag(el, headingTags)) {
+                continue;
+            }
+            boldChars += nonWhitespaceLength(el.text());
+        }
+        if ((double) boldChars / totalChars >= 0.70) {
+            for (Element el : doc.select("strong, b")) {
+                if (!hasAncestorTag(el, headingTags)) {
+                    el.unwrap();
+                }
+            }
+        }
+
+        Set<String> italicExempt = Set.of("h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption");
+        int italicChars = 0;
+        for (Element el : doc.select("em, i")) {
+            if (hasAncestorTag(el, Set.of("em", "i")) || hasAncestorTag(el, italicExempt)) {
+                continue;
+            }
+            italicChars += nonWhitespaceLength(el.text());
+        }
+        if ((double) italicChars / totalChars >= 0.85) {
+            for (Element el : doc.select("em, i")) {
+                if (!hasAncestorTag(el, italicExempt)) {
+                    el.unwrap();
+                }
+            }
+        }
+    }
+
+    private boolean hasAncestorTag(Element el, Set<String> tagNames) {
+        for (Element parent : el.parents()) {
+            if (tagNames.contains(parent.tagName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int nonWhitespaceLength(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private String cleanMarkdown(String markdown) {
@@ -458,9 +621,9 @@ public class ContentExtractor {
         }
         String normalized = markdown
                 .replace('\u00A0', ' ')
-                .replace("\r\n", "\n")
-                .trim();
-        return MULTI_NEWLINES.matcher(normalized).replaceAll("\n\n");
+                .replace("\r\n", "\n");
+        normalized = STANDALONE_BR_LINE.matcher(normalized).replaceAll("");
+        return MULTI_NEWLINES.matcher(normalized.trim()).replaceAll("\n\n");
     }
 
     public record ExtractedContent(

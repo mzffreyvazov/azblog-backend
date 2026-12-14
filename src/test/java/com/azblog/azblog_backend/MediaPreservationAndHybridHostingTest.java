@@ -20,6 +20,7 @@ import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -105,6 +106,11 @@ class MediaPreservationAndHybridHostingTest {
         byte[] validPng = createTestPngBytes(32, 32);
         IngestionHttpClient stubHttp = new IngestionHttpClient(new IngestionProperties()) {
             @Override
+            public String fetchUtf8(String url) {
+                return "[]";
+            }
+
+            @Override
             public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException {
                 if (url.contains("good.png")) {
                     return new DownloadedBytes(validPng, "image/png");
@@ -118,7 +124,7 @@ class MediaPreservationAndHybridHostingTest {
         ArchivedBodyRepository bodyRepo = createStubRepo(ArchivedBodyRepository.class);
 
         MediaPreservationService service = new MediaPreservationService(
-                mediaRepo, storage, stubHttp, mediaProps, new ContentExtractor(), postRepo, bodyRepo);
+                mediaRepo, storage, stubHttp, mediaProps, new ContentExtractor(), postRepo, bodyRepo, new ObjectMapper());
 
         Blog blog = new Blog();
         blog.setBaseUrl("https://example.az/");
@@ -155,6 +161,86 @@ class MediaPreservationAndHybridHostingTest {
         assertThat(MediaStatus.STORED).isNotNull();
     }
 
+    @Test
+    void waybackUrlResolverUnwrapsPhotonProxyAndBuildsImageVariants() {
+        String photon = "https://i2.wp.com/rasional.org/wp-content/uploads/2021/02/photo.jpg?fit=2048%2C1431&ssl=1";
+        assertThat(WaybackUrlResolver.unwrapPhotonProxy(photon))
+                .isEqualTo("https://rasional.org/wp-content/uploads/2021/02/photo.jpg?fit=2048%2C1431&ssl=1");
+
+        assertThat(WaybackUrlResolver.buildImageUrlVariants(photon))
+                .containsExactly(
+                        photon,
+                        "https://rasional.org/wp-content/uploads/2021/02/photo.jpg?fit=2048%2C1431&ssl=1",
+                        "https://i2.wp.com/rasional.org/wp-content/uploads/2021/02/photo.jpg",
+                        "https://rasional.org/wp-content/uploads/2021/02/photo.jpg",
+                        "http://rasional.org/wp-content/uploads/2021/02/photo.jpg"
+                );
+    }
+
+    @Test
+    void mediaPreservationRecoversImageViaWaybackCdxFallbackWhenPrimaryImFails() throws Exception {
+        MediaProperties mediaProps = new MediaProperties();
+        mediaProps.setStorageDir(tempDir.toString());
+        mediaProps.setWaybackMediaDelayMs(0L);
+        LocalFileMediaStorage storage = new LocalFileMediaStorage(mediaProps);
+
+        byte[] validPng = createTestPngBytes(64, 64);
+        String originalImg = "https://alinovruzov.files.wordpress.com/2018/02/nesimi_film.jpg";
+        String cdxImgWithQuery = "https://alinovruzov.files.wordpress.com/2018/02/nesimi_film.jpg?w=1024&h=717";
+
+        IngestionHttpClient stubHttp = new IngestionHttpClient(new IngestionProperties()) {
+            @Override
+            public String fetchUtf8(String url) {
+                if (url.contains("web.archive.org/cdx/search/cdx")) {
+                    return """
+                            [["timestamp","original"],
+                            ["20180803005454","%s"]]
+                            """.formatted(cdxImgWithQuery);
+                }
+                return "[]";
+            }
+
+            @Override
+            public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException {
+                if (url.equals("https://web.archive.org/web/20180803005454im_/" + cdxImgWithQuery)) {
+                    return new DownloadedBytes(validPng, "image/png");
+                }
+                throw new IOException("HTTP 404 fetching " + url);
+            }
+        };
+
+        MediaPreservationService service = new MediaPreservationService(
+                createStubRepo(MediaAssetRepository.class),
+                storage,
+                stubHttp,
+                mediaProps,
+                new ContentExtractor(),
+                createStubRepo(PostRepository.class),
+                createStubRepo(ArchivedBodyRepository.class),
+                new ObjectMapper()
+        );
+
+        Blog blog = new Blog();
+        blog.setBaseUrl("http://alinovruzov.com/");
+        blog.setActivityStatus(ActivityStatus.ARCHIVED_ONLY);
+
+        Post post = new Post();
+        setPostId(post, 77L);
+        post.setBlog(blog);
+        post.setWaybackUrl("https://web.archive.org/web/20180904040001/http://alinovruzov.com/2018/02/nesimi/");
+
+        ArchivedBody body = new ArchivedBody();
+        body.setPost(post);
+        body.setWaybackTimestamp("20180904040001");
+        body.setBodyMarkdown("Mətn\n\n![Nəsimi](" + originalImg + ")");
+
+        MediaPreservationService.PreservationResult result = service.preserveMediaForPost(post, body, true);
+        assertThat(result.storedCount()).isEqualTo(1);
+        assertThat(result.failedCount()).isZero();
+        assertThat(body.getBodyMarkdown()).contains("![Nəsimi](/media/");
+        assertThat(post.getCoverImageUrl()).startsWith("/media/").endsWith(".png");
+    }
+
     private void setPostId(Post post, Long id) throws Exception {
         Field idField = Post.class.getDeclaredField("id");
         idField.setAccessible(true);
@@ -168,6 +254,7 @@ class MediaPreservationAndHybridHostingTest {
                 new Class<?>[]{iface},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "save" -> args[0];
+                    case "findByPostId" -> java.util.List.of();
                     case "findByPostIdAndOriginalUrl", "findFirstByOriginalUrlAndStatus" -> Optional.empty();
                     default -> null;
                 }

@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.blog.ExtractionConfig;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.ingestion.NoteworthyEvaluator;
 import com.azblog.azblog_backend.post.MarkdownRendererService;
@@ -142,5 +143,131 @@ class ContentAndMarkdownTest {
         assertThat(html).contains("<figcaption>Bakı, 1999</figcaption>");
         assertThat(html).doesNotContain("evil.example");
         assertThat(html).doesNotContain("javascript:");
+    }
+
+    @Test
+    void contentExtractorStripsBloggerPopularPostsWidgetAndEmptyEditorLinks() {
+        ContentExtractor extractor = new ContentExtractor();
+        String bloggerHtml = """
+                <html lang="az">
+                <body>
+                <main class="centered-bottom" id="main">
+                  <div class="main section" id="page_body">
+                    <div class="widget Blog" id="Blog1">
+                      <article class="post-outer-container">
+                        <div class="post-outer">
+                          <div class="post-title-container"><h3 class="post-title">Umberto Eco Qızılgülün adı</h3></div>
+                          <div class="post-body entry-content float-container" id="post-body-4328028864884403528">
+                            <div>Kitab haqqında əsl məqalə mətni burada başlayır və postmodernizm haqqında ətraflı bəhs edir.</div>
+                            <a href="https://www.blogger.com/blogger.g?blogID=1584072242565068814"></a>
+                            <img src="http://4.bp.blogspot.com/-abc/s1600/book.jpg" />
+                            <div>Kitab "Qanun" nəşriyyatı tərəfindən Azərbaycan dilinə çap olunmuşdur.</div>
+                          </div>
+                          <div class="post-bottom">
+                            <div class="post-footer"><div class="byline post-labels">ETİKETLER: UMBERTO ECO</div></div>
+                          </div>
+                        </div>
+                      </article>
+                    </div>
+                    <div class="widget PopularPosts" id="PopularPosts1">
+                      <h3 class="title">Bu blogdaki popüler yayınlar</h3>
+                      <div role="feed">
+                        <article class="post" role="article">
+                          <h3 class="post-title"><a href="http://ilkinhajiyev.blogspot.com/2011/10/xeyal-qurmaq-pisdir.html">Yağış kimi gəldi tenhaliq</a></h3>
+                          <div class="container post-body entry-content" id="post-snippet-2499666764609147218">
+                            Xəyal qurmaq pisdir.. İnsan xəyal qurduqca həyatı sevir və digər populyar məqalə parçası...
+                          </div>
+                        </article>
+                      </div>
+                    </div>
+                  </div>
+                </main>
+                </body>
+                </html>
+                """;
+
+        ExtractionConfig config = new ExtractionConfig();
+        config.setContentSelector("#Blog1 .post-body, .post-body[id^='post-body-']");
+
+        for (ExtractionConfig cfg : new ExtractionConfig[]{config, null}) {
+            ContentExtractor.ExtractedContent extracted = extractor.extractFromHtml(
+                    "http://ilkinhajiyev.blogspot.com/2014/03/umberto-eco-qzlgulun-ad.html",
+                    bloggerHtml,
+                    cfg,
+                    false
+            );
+            assertThat(extracted.plainText()).contains("Kitab haqqında əsl məqalə mətni", "Qanun");
+            assertThat(extracted.plainText()).doesNotContain("popüler yayınlar", "Yağış kimi gəldi", "Xəyal qurmaq pisdir", "ETİKETLER");
+            assertThat(extracted.markdown()).contains("book.jpg");
+            assertThat(extracted.markdown()).doesNotContain("blogger.g?blogID", "xeyal-qurmaq-pisdir.html", "Bu blogdaki popüler");
+        }
+    }
+
+    @Test
+    void resolveCanonicalAuthorUnifiesGenericAndVariantAuthorNames() {
+        ContentExtractor extractor = new ContentExtractor();
+        assertThat(extractor.resolveCanonicalAuthor("Admin", "Araz Yusubov")).isEqualTo("Araz Yusubov");
+        assertThat(extractor.resolveCanonicalAuthor("ilkinhajiyev", "İlkin Hacıyev")).isEqualTo("İlkin Hacıyev");
+        assertThat(extractor.resolveCanonicalAuthor("Ilkin Haciyev", "İlkin Hacıyev")).isEqualTo("İlkin Hacıyev");
+        assertThat(extractor.resolveCanonicalAuthor("Amrah Jafarov Əmrah Cəfərov", null)).isEqualTo("Əmrah Cəfərov");
+        assertThat(extractor.resolveCanonicalAuthor("Akif Gurbanov Akif Qurbanov", null)).isEqualTo("Akif Qurbanov");
+        assertThat(extractor.resolveCanonicalAuthor("Ataxan Əbilov", null)).isEqualTo("Ataxan Əbilov");
+        assertThat(extractor.resolveCanonicalAuthor("Araz Əliyev", null)).isEqualTo("Araz Əliyev");
+        assertThat(extractor.resolveCanonicalAuthor("Cavid Ağa", "Rasional")).isEqualTo("Cavid Ağa");
+    }
+
+    @Test
+    void markdownRendererUnwrapsAllBoldArticlesAndCleansLegacyGalleries() {
+        MarkdownRendererService renderer = new MarkdownRendererService();
+
+        String allBoldMd = """
+                ### Umberto Eco "Qızılgülün adı"
+
+                **Dəyərli dostlar, sizə təqdim etmək istədiyim kitab Umberto Eco haqqında uzun bir yazıdır və demək olar ki bütün abzaslar qalın şriftlə yazılıb.**
+
+                **Bu roman intellektual postmodernizmin ən parlaq nümunələrindən biri sayılır və Azərbaycan oxucusu üçün çox maraqlı ola bilər.**
+                """;
+        String renderedAllBold = renderer.renderSafeHtml(allBoldMd);
+        assertThat(renderedAllBold).doesNotContain("<strong>");
+        assertThat(renderedAllBold).contains("Dəyərli dostlar");
+        assertThat(renderedAllBold).contains("<h3>");
+
+        String selectiveBoldMd = """
+                Bu normal abzas kifayət qədər uzun mətn ehtiva edir ki, ümumi yazının əsas hissəsi adi şriftlə qalsın və oxunaqlı görünsün.
+
+                Burada yalnız **vacib ifadə** vurğulanıb, qalan cümlələr isə tamamilə normal qalınlıqdadır.
+                """;
+        String renderedSelective = renderer.renderSafeHtml(selectiveBoldMd);
+        assertThat(renderedSelective).contains("<strong>vacib ifadə</strong>");
+
+        String galleryMd = """
+                [![](/media/%s.jpg)](https://example.com/photo/)
+                :
+                    Snowstorm -- first snowflakes the night before.
+                {#gallery-14-7-18}
+                """.formatted("a".repeat(64));
+        String renderedGallery = renderer.renderSafeHtml(galleryMd);
+        assertThat(renderedGallery).contains("<figure class=\"reader-figure\">");
+        assertThat(renderedGallery).contains("<figcaption>Snowstorm -- first snowflakes the night before.</figcaption>");
+        assertThat(renderedGallery).doesNotContain("{#gallery-");
+    }
+
+    @Test
+    void contentExtractorNormalizesAllBoldPostsAndExtractsGalleryCaptions() {
+        ContentExtractor extractor = new ContentExtractor();
+        String html = """
+                <div id="Blog1"><div class="post-body entry-content" id="post-body-99">
+                  <b>Bu yazının demək olar ki hər cümləsi müəllif tərəfindən tamamilə qalın şriftlə formatlanıb və oxunuşu ağırlaşdırır.</b>
+                  <p><b>İkinci abzas da tamamilə qalın şriftlə davam edir və normal oxucu rejimi üçün təmizlənməlidir.</b></p>
+                  <dl class="gallery-item">
+                    <dt><img src="https://example.az/snow.jpg" width="1024" height="768" /></dt>
+                    <dd class="wp-caption-text">First snow in Baku</dd>
+                  </dl>
+                </div></div>
+                """;
+        ContentExtractor.ExtractedContent extracted = extractor.extractFromHtml(
+                "https://ilkinhajiyev.blogspot.com/2014/03/test.html", html, null, false);
+        assertThat(extracted.markdown()).doesNotContain("**Bu yazının");
+        assertThat(extracted.markdown()).contains("https://example.az/snow.jpg", "First snow in Baku");
     }
 }

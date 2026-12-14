@@ -7,6 +7,7 @@ import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.ingestion.IngestionHttpClient;
 import com.azblog.azblog_backend.ingestion.IngestionProperties;
+import com.azblog.azblog_backend.ingestion.WaybackCdxIngestionStrategy;
 import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
@@ -47,6 +48,7 @@ public class MediaBackfillService {
     private final IngestionHttpClient httpClient;
     private final IngestionProperties ingestionProperties;
     private final ContentExtractor contentExtractor;
+    private final WaybackCdxIngestionStrategy waybackStrategy;
 
     public MediaBackfillService(BlogRepository blogRepository,
                                 PostRepository postRepository,
@@ -56,7 +58,8 @@ public class MediaBackfillService {
                                 MediaProperties mediaProperties,
                                 IngestionHttpClient httpClient,
                                 IngestionProperties ingestionProperties,
-                                ContentExtractor contentExtractor) {
+                                ContentExtractor contentExtractor,
+                                WaybackCdxIngestionStrategy waybackStrategy) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -66,6 +69,7 @@ public class MediaBackfillService {
         this.httpClient = httpClient;
         this.ingestionProperties = ingestionProperties;
         this.contentExtractor = contentExtractor;
+        this.waybackStrategy = waybackStrategy;
     }
 
     public List<BackfillSummary> backfillAll(boolean reExtractWayback) {
@@ -73,6 +77,13 @@ public class MediaBackfillService {
     }
 
     public List<BackfillSummary> backfillAll(boolean reExtractWayback, boolean publishedOnly) {
+        return backfillAll(reExtractWayback, publishedOnly, false, false);
+    }
+
+    public List<BackfillSummary> backfillAll(boolean reExtractWayback,
+                                             boolean publishedOnly,
+                                             boolean forceReExtract,
+                                             boolean retryFailed) {
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<BackfillSummary> summaries = new ArrayList<>(blogs.size());
         for (Blog blog : blogs) {
@@ -80,7 +91,7 @@ public class MediaBackfillService {
                     && blog.getHostingMode() == HostingMode.EXTERNAL_LINK) {
                 continue;
             }
-            summaries.add(backfillBlog(blog.getId(), reExtractWayback, publishedOnly, 0));
+            summaries.add(backfillBlog(blog.getId(), reExtractWayback, publishedOnly, 0, forceReExtract, retryFailed));
         }
         return summaries;
     }
@@ -90,11 +101,23 @@ public class MediaBackfillService {
     }
 
     public BackfillSummary backfillBlog(Long blogId, boolean reExtractWayback, boolean publishedOnly, int limit) {
+        return backfillBlog(blogId, reExtractWayback, publishedOnly, limit, false, false);
+    }
+
+    public BackfillSummary backfillBlog(Long blogId,
+                                      boolean reExtractWayback,
+                                      boolean publishedOnly,
+                                      int limit,
+                                      boolean forceReExtract,
+                                      boolean retryFailed) {
         Blog blog = blogRepository.findById(blogId)
                 .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
 
         List<Post> posts = postRepository.findByBlogId(blogId);
         Set<Long> postsWithMedia = mediaAssetRepository.findPostIdsWithMediaByBlogId(blogId);
+        Set<Long> postsWithFailedMedia = retryFailed
+                ? mediaAssetRepository.findPostIdsWithFailedMediaByBlogId(blogId)
+                : Set.of();
 
         List<BackfillCandidate> eligible = new ArrayList<>();
         for (Post post : posts) {
@@ -116,9 +139,13 @@ public class MediaBackfillService {
                     && archivedBody != null
                     && archivedBody.getWaybackTimestamp() != null
                     && !archivedBody.getWaybackTimestamp().isBlank();
-            boolean shouldReExtract = reExtractWayback && isArchivedCandidate && !postsWithMedia.contains(post.getId());
+            boolean shouldReExtract = forceReExtract
+                    ? isArchivedCandidate
+                    : (reExtractWayback && isArchivedCandidate && !postsWithMedia.contains(post.getId()));
+            boolean needsMedia = needsMediaPreservation(post, archivedBody)
+                    || (retryFailed && postsWithFailedMedia.contains(post.getId()));
 
-            if (shouldReExtract || needsMediaPreservation(post, archivedBody)) {
+            if (shouldReExtract || needsMedia) {
                 eligible.add(new BackfillCandidate(post, archivedBody, shouldReExtract));
             }
         }
@@ -145,8 +172,8 @@ public class MediaBackfillService {
         AtomicInteger waybackFetches = new AtomicInteger();
         int totalEligible = eligible.size();
 
-        log.info("Starting media backfill for '{}': {} eligible posts (poolSize={}, publishedOnly={})",
-                blog.getName(), totalEligible, poolSize, publishedOnly);
+        log.info("Starting media backfill for '{}': {} eligible posts (poolSize={}, publishedOnly={}, forceReExtract={}, retryFailed={})",
+                blog.getName(), totalEligible, poolSize, publishedOnly, forceReExtract, retryFailed);
 
         try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
             List<Future<?>> futures = new ArrayList<>(totalEligible);
@@ -165,12 +192,13 @@ public class MediaBackfillService {
                                 return;
                             }
                         }
-                        reExtractArchivedSnapshot(blog, post, archivedBody);
+                        reExtractArchivedSnapshot(blog, post, archivedBody, forceReExtract);
                     }
 
-                    if (needsMediaPreservation(post, archivedBody)) {
+                    if (needsMediaPreservation(post, archivedBody)
+                            || (retryFailed && postsWithFailedMedia.contains(post.getId()))) {
                         MediaPreservationService.PreservationResult result =
-                                mediaPreservationService.preserveMediaForPost(post, archivedBody);
+                                mediaPreservationService.preserveMediaForPost(post, archivedBody, retryFailed);
                         storedImages.addAndGet(result.storedCount());
                         failedImages.addAndGet(result.failedCount());
                     }
@@ -200,38 +228,100 @@ public class MediaBackfillService {
         return new BackfillSummary(blog.getId(), blog.getName(), processedPosts.get(), storedImages.get(), failedImages.get());
     }
 
-    private void reExtractArchivedSnapshot(Blog blog, Post post, ArchivedBody archivedBody) {
-        String snapshotRawUrl = "https://web.archive.org/web/"
-                + archivedBody.getWaybackTimestamp().trim()
-                + "id_/"
-                + post.getCanonicalUrl();
-        try {
-            String html = httpClient.fetchUtf8(snapshotRawUrl);
-            Document doc = Jsoup.parse(html, post.getCanonicalUrl());
-            ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
-                    post.getCanonicalUrl(), html, blog.getExtractionConfig(), false);
+    public PostRepairSummary repairPostMedia(Long postId) {
+        Post post = postRepository.findByIdWithBlog(postId)
+                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+        ArchivedBody archivedBody = archivedBodyRepository.findById(postId).orElse(null);
 
-            int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
-            if (!extracted.markdown().isBlank() && extracted.wordCount() >= existingWords / 2) {
-                archivedBody.setBodyMarkdown(extracted.markdown());
-                archivedBodyRepository.save(archivedBody);
+        boolean reExtracted = false;
+        if (archivedBody != null
+                && archivedBody.getWaybackTimestamp() != null
+                && !archivedBody.getWaybackTimestamp().isBlank()) {
+            reExtractArchivedSnapshot(post.getBlog(), post, archivedBody, true);
+            reExtracted = true;
+        }
+
+        MediaPreservationService.PreservationResult result =
+                mediaPreservationService.preserveMediaForPost(post, archivedBody, true);
+        return new PostRepairSummary(
+                post.getId(),
+                post.getTitle(),
+                result.storedCount(),
+                result.failedCount(),
+                reExtracted
+        );
+    }
+
+    private void reExtractArchivedSnapshot(Blog blog, Post post, ArchivedBody archivedBody, boolean forceReExtract) {
+        String primaryTs = archivedBody.getWaybackTimestamp().trim();
+        String primaryOriginalUrl = post.getCanonicalUrl();
+        List<WaybackCdxIngestionStrategy.CaptureRef> attempts = new ArrayList<>();
+        attempts.add(new WaybackCdxIngestionStrategy.CaptureRef(primaryTs, primaryOriginalUrl));
+
+        for (int idx = 0; idx < attempts.size(); idx++) {
+            WaybackCdxIngestionStrategy.CaptureRef attempt = attempts.get(idx);
+            String snapshotRawUrl = "https://web.archive.org/web/"
+                    + attempt.timestamp()
+                    + "id_/"
+                    + attempt.originalUrl();
+            try {
+                if (idx > 0 && ingestionProperties.getWaybackDelayMs() > 0) {
+                    Thread.sleep(Math.min(500L, ingestionProperties.getWaybackDelayMs()));
+                }
+                String html = httpClient.fetchUtf8(snapshotRawUrl);
+                Document doc = Jsoup.parse(html, attempt.originalUrl());
+                ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
+                        attempt.originalUrl(), html, blog.getExtractionConfig(), false);
+
+                int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
+                boolean acceptable = forceReExtract
+                        ? (!extracted.markdown().isBlank() && (extracted.wordCount() >= 10 || extracted.markdown().contains("![")))
+                        : (!extracted.markdown().isBlank() && extracted.wordCount() >= existingWords / 2);
+
+                if (acceptable) {
+                    boolean postChanged = false;
+                    archivedBody.setBodyMarkdown(extracted.markdown());
+                    if (!attempt.timestamp().equals(archivedBody.getWaybackTimestamp())) {
+                        archivedBody.setWaybackTimestamp(attempt.timestamp());
+                        post.setWaybackUrl("https://web.archive.org/web/" + attempt.timestamp() + "/" + attempt.originalUrl());
+                        postChanged = true;
+                    }
+                    archivedBodyRepository.save(archivedBody);
+
+                    if (forceReExtract) {
+                        post.setRawText(extracted.plainText());
+                        post.setExcerpt(extracted.excerpt());
+                        post.setWordCount(extracted.wordCount());
+                        postChanged = true;
+                    }
+
+                    if (post.getCoverImageUrl() == null || post.getCoverImageUrl().isBlank()) {
+                        String cover = contentExtractor.extractCoverImage(doc);
+                        if (cover == null) {
+                            cover = contentExtractor.extractFirstImageFromMarkdown(archivedBody.getBodyMarkdown());
+                        }
+                        if (cover != null) {
+                            post.setCoverImageUrl(cover);
+                            postChanged = true;
+                        }
+                    }
+
+                    if (postChanged) {
+                        postRepository.save(post);
+                    }
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception e) {
+                log.warn("Could not re-extract Wayback snapshot {} for post {}: {}",
+                        snapshotRawUrl, post.getId(), e.getMessage());
             }
 
-            if (post.getCoverImageUrl() == null || post.getCoverImageUrl().isBlank()) {
-                String cover = contentExtractor.extractCoverImage(doc);
-                if (cover == null) {
-                    cover = contentExtractor.extractFirstImageFromMarkdown(archivedBody.getBodyMarkdown());
-                }
-                if (cover != null) {
-                    post.setCoverImageUrl(cover);
-                    postRepository.save(post);
-                }
+            if (idx == 0) {
+                attempts.addAll(waybackStrategy.findAlternateCaptures(primaryOriginalUrl, primaryTs, 2));
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            log.warn("Could not re-extract Wayback snapshot {} for post {}: {}",
-                    snapshotRawUrl, post.getId(), e.getMessage());
         }
     }
 
@@ -256,5 +346,8 @@ public class MediaBackfillService {
     }
 
     public record BackfillSummary(Long blogId, String blogName, int processedPosts, int storedImages, int failedImages) {
+    }
+
+    public record PostRepairSummary(Long postId, String postTitle, int storedImages, int failedImages, boolean reExtracted) {
     }
 }

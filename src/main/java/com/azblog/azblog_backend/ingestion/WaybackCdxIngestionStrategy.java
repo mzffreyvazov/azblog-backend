@@ -20,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -142,24 +143,112 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
             String snapshotRawUrl = "https://web.archive.org/web/" + candidate.timestamp() + "id_/" + candidate.originalUrl();
             String snapshotBrowseUrl = "https://web.archive.org/web/" + candidate.timestamp() + "/" + candidate.originalUrl();
 
-            try {
-                String html = httpClient.fetchUtf8(snapshotRawUrl);
-                RawPost post = extractSnapshot(blog, candidate, snapshotBrowseUrl, html);
-                if (post != null) {
-                    onPost.accept(post);
-                    extractedCount++;
-                    incrementPatternCounts(candidate.canonicalUrl(), patternLimits, patternCounts);
-                    if (extractedCount % 20 == 0) {
-                        log.info("Wayback backfill progress for '{}': {} posts saved",
-                                blog.getName(), extractedCount);
-                    }
+            RawPost post = fetchAndExtractWithFallback(blog, candidate, snapshotRawUrl, snapshotBrowseUrl);
+            if (post != null) {
+                onPost.accept(post);
+                extractedCount++;
+                incrementPatternCounts(candidate.canonicalUrl(), patternLimits, patternCounts);
+                if (extractedCount % 20 == 0) {
+                    log.info("Wayback backfill progress for '{}': {} posts saved",
+                            blog.getName(), extractedCount);
                 }
-            } catch (Exception e) {
-                log.warn("Failed fetching Wayback snapshot {}: {}", snapshotRawUrl, e.getMessage());
             }
         }
 
         return extractedCount;
+    }
+
+    private RawPost fetchAndExtractWithFallback(Blog blog,
+                                                CdxCandidate candidate,
+                                                String snapshotRawUrl,
+                                                String snapshotBrowseUrl) {
+        try {
+            String html = httpClient.fetchUtf8(snapshotRawUrl);
+            RawPost post = extractSnapshot(blog, candidate, snapshotBrowseUrl, html);
+            if (post != null) {
+                return post;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            log.warn("Failed fetching primary Wayback snapshot {}: {}", snapshotRawUrl, e.getMessage());
+        }
+
+        List<CaptureRef> alternates = findAlternateCaptures(candidate.originalUrl(), candidate.timestamp(), 3);
+        for (CaptureRef alt : alternates) {
+            if (properties.getWaybackDelayMs() > 0) {
+                try {
+                    Thread.sleep(properties.getWaybackDelayMs());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            String altRawUrl = "https://web.archive.org/web/" + alt.timestamp() + "id_/" + alt.originalUrl();
+            String altBrowseUrl = "https://web.archive.org/web/" + alt.timestamp() + "/" + alt.originalUrl();
+            CdxCandidate altCandidate = new CdxCandidate(alt.timestamp(), alt.originalUrl(), candidate.canonicalUrl());
+            try {
+                String html = httpClient.fetchUtf8(altRawUrl);
+                RawPost post = extractSnapshot(blog, altCandidate, altBrowseUrl, html);
+                if (post != null) {
+                    log.info("Recovered Wayback article using alternate capture {} for {}", alt.timestamp(), candidate.canonicalUrl());
+                    return post;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception e) {
+                log.debug("Alternate Wayback snapshot {} failed: {}", altRawUrl, e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Queries Wayback CDX across all archived years for distinct HTTP 200 HTML captures
+     * of {@code originalUrl}, ordered newest-first for fallback when the primary capture fails.
+     */
+    public List<CaptureRef> findAlternateCaptures(String originalUrl, String excludeTimestamp, int maxCaptures) {
+        if (originalUrl == null || originalUrl.isBlank() || maxCaptures <= 0) {
+            return List.of();
+        }
+        String queryUrl = "https://web.archive.org/cdx/search/cdx?url="
+                + URLEncoder.encode(originalUrl.trim(), StandardCharsets.UTF_8)
+                + "&output=json&fl=timestamp,original"
+                + "&filter=statuscode:200&filter=mimetype:text/html"
+                + "&collapse=digest&limit=20";
+        try {
+            String body = httpClient.fetchUtf8(queryUrl);
+            if (body == null || !body.stripLeading().startsWith("[")) {
+                return List.of();
+            }
+            JsonNode root = objectMapper.readTree(body);
+            if (!root.isArray() || root.size() <= 1) {
+                return List.of();
+            }
+            List<CaptureRef> refs = new ArrayList<>();
+            for (int i = 1; i < root.size(); i++) {
+                JsonNode row = root.get(i);
+                if (!row.isArray() || row.size() < 2) {
+                    continue;
+                }
+                String ts = row.get(0).asString("");
+                String orig = row.get(1).asString("");
+                if (ts.isBlank() || orig.isBlank() || ts.equals(excludeTimestamp)) {
+                    continue;
+                }
+                refs.add(new CaptureRef(ts, orig));
+            }
+            refs.sort(Comparator.comparing(CaptureRef::timestamp).reversed());
+            return refs.size() > maxCaptures ? refs.subList(0, maxCaptures) : refs;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        } catch (Exception e) {
+            log.debug("Failed looking up alternate CDX captures for {}: {}", originalUrl, e.getMessage());
+            return List.of();
+        }
     }
 
     private Map<String, Integer> initExistingPatternCounts(Set<String> existingUrls, Map<String, Integer> patternLimits) {
@@ -413,9 +502,10 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
     }
 
     private String resolveAuthor(Document doc, Blog blog) {
+        String blogAuthor = blog.getAuthor();
         Element metaAuthor = doc.selectFirst("meta[name=author]");
         if (metaAuthor != null) {
-            String candidate = contentExtractor.normalizeAuthor(metaAuthor.attr("content"));
+            String candidate = contentExtractor.resolveCanonicalAuthor(metaAuthor.attr("content"), blogAuthor);
             if (!candidate.isBlank()) {
                 return candidate;
             }
@@ -423,13 +513,13 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         for (String selector : List.of("a[rel=author]", ".meta-author a", ".entry-author a")) {
             Element el = doc.selectFirst(selector);
             if (el != null) {
-                String candidate = contentExtractor.normalizeAuthor(el.text());
+                String candidate = contentExtractor.resolveCanonicalAuthor(el.text(), blogAuthor);
                 if (!candidate.isBlank()) {
                     return candidate;
                 }
             }
         }
-        String fallback = contentExtractor.normalizeAuthor(blog.getAuthor());
+        String fallback = contentExtractor.normalizeAuthor(blogAuthor);
         return fallback.isBlank() ? null : fallback;
     }
 
@@ -477,6 +567,9 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
             }
         }
         return tags;
+    }
+
+    public record CaptureRef(String timestamp, String originalUrl) {
     }
 
     private record CdxCandidate(String timestamp, String originalUrl, String canonicalUrl) {

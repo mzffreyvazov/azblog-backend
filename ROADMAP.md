@@ -4,51 +4,63 @@
 >
 > **Companion docs:**
 > - [PRD.md](./PRD.md) — full product vision & core architecture
-> - [SOURCES_BACKLOG.md](./SOURCES_BACKLOG.md) — 75 tracked Azerbaijani blog sources (3 fetched, 72 in backlog)
-> - [FEATURE_IDEAS.md](./FEATURE_IDEAS.md) — deeper design notes behind each feature
+> - [SOURCES_BACKLOG.md](./SOURCES_BACKLOG.md) — 75 tracked Azerbaijani blog sources (5 fetched, 70 in backlog)
+> - [FEATURE_IDEAS.md](./FEATURE_IDEAS.md) — deeper design notes & implementation status behind each feature
+>
+> **Milestone Documentation Rule:** After completing each major milestone or sprint, update `ROADMAP.md`, `SOURCES_BACKLOG.md`, `FEATURE_IDEAS.md`, and `PRD.md` with exact live database counts (sources, posts, unique authors, preserved images) and completion statuses.
 
 ---
 
-## Current State (Completed — Phase 1 Vertical Slice)
+## Current State (Completed — Phase 1 Vertical Slice + Sprint 1)
 
-- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` via `compose.yaml`), Flyway (`V1`–`V3`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
-- **Packages (`com.azblog.azblog_backend`):** `blog`, `post`, `ingestion`, `triage`, `web`.
+- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` via `compose.yaml`), Flyway (`V1`–`V4`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
+- **Packages (`com.azblog.azblog_backend`):** `blog`, `post`, `ingestion`, `media`, `triage`, `web`.
 - **Working Ingestion Strategies:**
   - `RssIngestionStrategy` (ROME + Readability4J + `og:image`)
   - `WordPressApiIngestionStrategy` (`/wp-json/wp/v2/posts?_embed=1` + Yoast author/media + `exclude_url_patterns`)
-  - `WaybackCdxIngestionStrategy` (CDX `collapse=urlkey`, `wayback_to`, `include_url_patterns`, `pattern_limits`, Readability4J + Flexmark Markdown, per-article author extraction)
-- **Working Editorial Policies:**
+  - `WaybackCdxIngestionStrategy` (CDX `collapse=urlkey`, multi-capture alternate-snapshot fallback via `findAlternateCaptures`, `wayback_to`, `include_url_patterns`, `pattern_limits`, per-site `content_selector`, Flexmark Markdown, per-article author extraction)
+  - `BloggerAtomIngestionStrategy` (`/feeds/posts/default?alt=json&max-results=150&start-index=1` + combined Live + Wayback backfill via `archive_backfill: true`)
+  - `WordPressComApiIngestionStrategy` (`https://public-api.wordpress.com/rest/v1.1/sites/{host}/posts/?number=100`)
+- **Working Media Preservation, Extraction & Hybrid Hosting:**
+  - Local SHA-256 content-addressed image storage under `./data/media`, served at `GET /media/{sha256}.{ext}` (`media_assets` table via Flyway `V4`), bounded Wayback/live worker pools (`MediaBackfillService`), Photon proxy unwrapping, query-stripping, and Wayback CDX prefix multi-capture image lookup (`MediaPreservationService` + `WaybackUrlResolver`).
+  - Per-site `content_selector` rules in `sources.yaml` (Blogger `#Blog1 .post-body`, WordPress `article div.entry-content` / `div.post div.main`), expanded widget/boilerplate removal (`.PopularPosts`, `#related-posts`, comment threads, share bars), empty editor-link stripping, whole-article all-bold normalization, `<figure>`/`<figcaption>` WordPress gallery cleanup, and coherent reader image height bounds (`max-height: 520px`).
+  - Pre-2015 hybrid hosting (`mirror_before_date: 2015-01-01` + `activity_status`: `ACTIVE`, `DORMANT_LIVE`, `ARCHIVED_ONLY`): active post-2015 blogs keep external links & hotlinks by policy; archived and pre-2015 mirrored posts store Markdown + local media under `/posts/{id}`.
+- **Working Editorial & Discovery UI:**
   - Per-source `requires_triage` (`false` = auto-publish all; `true` = auto-publish posts passing `NoteworthyEvaluator`, hold short/wire-clipping posts as `PENDING` in `/admin/triage` with `review_reason`).
-  - Bilingual author deduplication (`ContentExtractor.normalizeAuthor`).
-- **Currently Onboarded Data (3 sites):**
-  1. **Baku Research Institute** (`WORDPRESS_API`, `EXTERNAL_LINK`) — 100 latest Azerbaijani posts live.
-  2. **Əli Novruzov** (`WAYBACK_CDX`, `ARCHIVED_MIRROR`) — 74 essays live + 81 flagged posts in `/admin/triage`.
-  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_MIRROR`) — 25 essays live + 3 `/videos/` samples in `/admin/triage`.
+  - Clean 4-item public navigation (`Hamısı`, `Aktiv`, `Arxiv`, `Müəlliflər və Mənbələr`) with dedicated `GET /authors` directory listing all sources and unique authors, `/?author=...` feed filtering, and clickable author/source links on reader pages.
+  - `/admin/triage` with searchable `Müəllif` filter dropdown (Azerbaijani diacritic folding) and per-post `Şəkilləri bərpa et` recovery (`POST /admin/triage/{id}/repair-media`), plus canonical author deduplication (`ContentExtractor.normalizeAuthor` & `resolveCanonicalAuthor`).
+- **Currently Onboarded Data (5 / 75 sources — 340 posts, 247 public, 93 triage, 230 mirrored bodies, 34 unique canonical authors, 399 stored local images):**
+  1. **Baku Research Institute** (`WORDPRESS_API`, `ACTIVE`, `EXTERNAL_LINK`) — **100** posts (`100` public, `23` unique authors; live hotlinks kept).
+  2. **Əli Novruzov** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **155** posts (`75` public, `80` in triage, `155` mirrored, `1` author, `46` stored / `53` failed images).
+  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **28** posts (`25` public, `3` in triage, `28` mirrored, `8` unique authors, `22` stored / `6` failed images).
+  4. **İlkin Hacıyev** (`BLOGGER_ATOM` + `archive_backfill: true`, `DORMANT_LIVE`, hybrid pre-2015 mirror) — **17** posts (`13` public, `4` in triage, `16` mirrored, `1` author, `39` stored / `0` failed images).
+  5. **Araz Yusubov** (`WORDPRESS_COM_API`, `ACTIVE`, hybrid pre-2015 mirror) — **40** posts (`34` public, `6` in triage, `31` pre-2015 mirrored, `1` author, `292` stored / `0` failed images).
 
 ---
 
 ## Ordered Build Plan
 
-### Sprint 1 — Image Preservation, Live Blog Strategies & Pre-2015 Hybrid Hosting
+### Sprint 1 — Image Preservation, Live Blog Strategies & Pre-2015 Hybrid Hosting ✅ Completed
 *Goal: Make sure images and all major blog platforms (Blogger, WordPress.com, combined live+Wayback) work cleanly BEFORE onboarding the next ~12 sites.*
 
-1. **Image Recovery & Preservation (`media_assets`):**
-   - Flyway migration (`V4`) creating `media_assets` (`id`, `post_id`, `original_url`, `wayback_url`, `storage_key`, `content_type`, `sha256`, `is_cover`, `status`, `created_at`).
-   - Stop stripping meaningful content `<img>` tags on archived blogs; resolve Wayback image URLs via `https://web.archive.org/web/{timestamp}im_/{src}` (still skipping tracking pixels, favicons, and `gravatar.com/blavatar`).
-   - Download & cache images into a configurable local media directory (or S3/Cloudflare R2 adapter) and serve them via `/media/{sha256}.{ext}` so neither live nor archived posts break over time.
-   - Update `MarkdownRendererService` safelist to allow safe `/media/...` `<img>` tags with responsive editorial styling (`figure`/`figcaption`).
-   - Backfill images for the 3 already-ingested sites (`Baku Research Institute`, `Əli Novruzov`, `Rasional`) and verify cover & in-post images render cleanly on `/` and `/posts/{id}`.
-2. **Additional Ingestion Strategies for Backlog Blogs:**
-   - `BloggerAtomIngestionStrategy` (`BLOGGER_ATOM`): paginated Blogger feed (`/feeds/posts/default?alt=json&max-results=150&start-index=1`) covering ~23 Blogspot sites in `SOURCES_BACKLOG.md`.
-   - `WordPressComApiIngestionStrategy` (`WORDPRESS_COM_API`): `https://public-api.wordpress.com/rest/v1.1/sites/{host}/posts/?number=100` covering ~20 `*.wordpress.com` sites.
-   - Combined **Live + Wayback Backfill** mode (e.g., `archive_backfill: true` in `sources.yaml`) so live blogs missing older posts (such as `ilkinhajiyev.blogspot.com`) pull from both live and Wayback, deduplicating cleanly by normalized canonical URL / title+date.
-3. **Date-Based Hybrid Hosting Policy:**
-   - Add `mirror_before_date` (default `2015-01-01`) and `activity_status` (`ACTIVE`, `DORMANT_LIVE`, `ARCHIVED_ONLY`) on `blogs`.
-   - Save Markdown locally for pre-2015 posts even on live/dormant blogs so pre-2015 posts render in the clean local reader (`/posts/{id}`), while post-2015 active posts redirect out (`EXTERNAL_LINK`).
+1. **Image Recovery & Preservation (`media_assets`) — ✅ Done:**
+   - [x] Flyway migration (`V4`) creating `media_assets` (`id`, `post_id`, `original_url`, `wayback_url`, `storage_key`, `content_type`, `sha256`, `is_cover`, `status`, `created_at`).
+   - [x] Stopped stripping meaningful content `<img>` tags on archived/mirrored blogs; resolved Wayback images via `im_` plus Photon-unwrapping, query-stripping, and CDX prefix fallback across years (while skipping tracking pixels, favicons, and `gravatar.com/blavatar`).
+   - [x] Downloaded & cached images locally under `./data/media` served via `GET /media/{sha256}.{ext}` (`LocalFileMediaStorage` + `MediaController`).
+   - [x] Updated `MarkdownRendererService` safelist + CSS to allow `/media/...` `<img>` tags with responsive editorial `<figure>`/`<figcaption>` styling (`max-height: 520px`), stripped legacy gallery artifacts, and normalized all-bold text.
+   - [x] Backfilled & preserved media for archived/pre-2015 sites (`Əli Novruzov`: 46 stored; `Rasional`: 22 stored; `İlkin Hacıyev`: 39 stored; `Araz Yusubov`: 292 stored; active post-2015 `Baku Research Institute` intentionally kept on live hotlinks) and added per-post **Şəkilləri bərpa et** recovery in `/admin/triage`.
+2. **Additional Ingestion Strategies for Backlog Blogs — ✅ Done:**
+   - [x] `BloggerAtomIngestionStrategy` (`BLOGGER_ATOM`): paginated Blogger JSON feed (`/feeds/posts/default?alt=json&max-results=150&start-index=1`).
+   - [x] `WordPressComApiIngestionStrategy` (`WORDPRESS_COM_API`): `https://public-api.wordpress.com/rest/v1.1/sites/{host}/posts/?number=100`.
+   - [x] Combined **Live + Wayback Backfill** mode (`archive_backfill: true`) deduplicating by normalized canonical URL (`.blogspot.<ccTLD>` canonicalization) and title+date, plus Wayback CDX multi-capture snapshot fallback and per-site `content_selector` rules.
+3. **Date-Based Hybrid Hosting Policy & Author Discovery Baseline — ✅ Done:**
+   - [x] Added `mirror_before_date` (`2015-01-01`) and `activity_status` (`ACTIVE`, `DORMANT_LIVE`, `ARCHIVED_ONLY`) on `blogs`.
+   - [x] Stored local Markdown + media for pre-2015 posts on live/dormant blogs (`Araz Yusubov` 31/40, `İlkin Hacıyev` 16/17 including Wayback recovery), keeping post-2015 active posts on `EXTERNAL_LINK`.
+   - [x] Added `/authors` directory (`Müəlliflər və Mənbələr`), public `/?author=...` feed filtering, and searchable `Müəllif` dropdown filter in `/admin/triage`.
 
 **Definition of Done (Sprint 1):**
-- Existing `Əli Novruzov` and `Rasional` posts display recovered images locally via `/media/...` with zero broken image icons.
-- At least 1 Blogspot site and 1 WordPress.com site from `SOURCES_BACKLOG.md` ingest cleanly with full history, images, and pre-2015 local mirroring.
+- [x] Archived and pre-2015 mirrored posts display recovered local images via `/media/...` with graceful removal of unrecoverable Wayback 404 assets (no broken image icons) and coherent reader proportions (`24/24` tests passing).
+- [x] At least 1 Blogspot site (`İlkin Hacıyev`, 17 posts) and 1 WordPress.com site (`Araz Yusubov`, 40 posts) from `SOURCES_BACKLOG.md` ingested cleanly with history, preserved images (`39` and `292` stored), and pre-2015 local mirroring (`16` and `31` mirrored bodies).
 
 ---
 
@@ -63,10 +75,10 @@
 2. **Upgraded Keyword Search (Phase 1.5 before pgvector):**
    - Enable PostgreSQL `pg_trgm` / weighted `tsvector` + `ILIKE` search across `title`, `excerpt`, `raw_text`, author name, and canonical topics, with relevance ranking and combined filters (`mode`, `source`, `topic`, `author`, `q`).
 3. **Unified Author Profiles (`authors` & `/authors/{slug}`):**
+   - *(Note: A baseline `/authors` directory + `/?author=...` filter + clickable reader links are already live from Sprint 1; Sprint 2 upgrades them into dedicated database-backed author entities.)*
    - Flyway migration creating `authors` (`id`, `display_name`, `slug`, `aliases TEXT[]`, `bio`, `avatar_url`, `external_links JSONB`, `private_contact_info JSONB`, `outreach_status`) and linking `posts.author_id` / `blogs.default_author_id`.
    - Automatically resolve authors across multiple domains (e.g., Elçin İmanov across `yaram-az.blogspot.com` + `doktormann.wordpress.com`; Natiq Ədilov across both domains; İlkin Hüseynli across `Rasional` + `BRI`).
    - Build clean editorial author profile page `GET /authors/{slug}` displaying bio, external profile links (e.g., Əhməd Muxtar's Facebook), and all their writings across sites.
-   - Make author names clickable on homepage cards and reader pages.
 4. **Homepage Pagination:**
    - Add clean editorial pagination (`?page=1`, `?page=2`, e.g., 24 or 30 posts/page) preserving all active filters (`mode`, `source`, `topic`, `q`).
 
@@ -112,6 +124,6 @@
 
 ## How to Continue in a New Chat Window
 
-Copy and paste a prompt like this to start the next session cleanly:
+Copy and paste a prompt like this to start **Sprint 2** cleanly:
 
-> *"Read `ROADMAP.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Let's implement **Sprint 1** step by step, starting with image recovery & preservation (`media_assets` + Wayback/live image caching) and backfilling images for our 3 existing sites."*
+> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 is complete; let's implement **Sprint 2** step by step (canonical `topics`/`post_topics` taxonomy + rule classifier, upgraded PostgreSQL keyword search with combined filters, unified `authors` table + `/authors/{slug}` profiles, and homepage pagination)."*

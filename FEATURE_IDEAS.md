@@ -4,7 +4,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 1. Date-Based Hybrid Hosting Policy (Pre-2015 Local Mirror vs. Post-2015 Redirect)
+## 1. Date-Based Hybrid Hosting Policy (Pre-2015 Local Mirror vs. Post-2015 Redirect) — ✅ Implemented (Sprint 1)
 
 ### Idea
 - Many Azerbaijani blogs are technically still "live" (accessible at their original Blogspot/WordPress URLs), but have been dormant for a decade and risk vanishing at any time.
@@ -21,7 +21,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 2. Image Recovery & Long-Term Preservation
+## 2. Image Recovery & Long-Term Preservation — ✅ Implemented (Sprint 1 — local disk `/media/{sha256}.{ext}`; S3/R2 in Sprint 3)
 
 ### Idea
 - Images add essential visual context, atmosphere, and historical value (especially for photo blogs like `ahmedphoto.wordpress.com` and older essays).
@@ -38,7 +38,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 3. Combined Live + Wayback Ingestion (Historical Completeness & Diffing)
+## 3. Combined Live + Wayback Ingestion (Historical Completeness & Diffing) — ✅ Implemented (Sprint 1; LiveJournal & diff flag in Sprint 2–4)
 
 ### Idea
 - Manual inspection showed that some "live" blogs (e.g., `ilkinhajiyev.blogspot.com`) have **fewer** posts live today than existed in 2010–2012 Wayback snapshots (due to deleted posts, privacy toggles, or platform edits).
@@ -58,7 +58,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 4. Coherent Cross-Site Tagging & Search System
+## 4. Coherent Cross-Site Tagging & Search System — ⏳ Planned (Sprint 2 / Phase 2)
 
 ### Idea
 - Raw tags across 75 blogs are inconsistent (mixed Azerbaijani/English/ASCII spelling, noisy one-off tags, or zero tags on older Blogger posts).
@@ -74,7 +74,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 5. Unified Author Profiles (`/authors/{slug}`)
+## 5. Unified Author Profiles (`/authors/{slug}`) — 🚧 Partially Implemented (Sprint 1: `/authors` directory & `/?author=...`; Sprint 2: `authors` table & `/authors/{slug}`)
 
 ### Idea
 - Many authors wrote across multiple blogs and publications (e.g., Elçin İmanov on `yaram-az.blogspot.com` + `doktormann.wordpress.com`; Natiq Ədilov on `natig-adilov.blogspot.com` + `natiqadilov.com`; İlkin Hüseynli on `Rasional` + `BRI`).
@@ -88,7 +88,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 6. Author Contact Discovery & Outreach Tracker (Admin-Only)
+## 6. Author Contact Discovery & Outreach Tracker (Admin-Only) — ⏳ Planned (Sprint 3)
 
 ### Idea
 - After ingesting blogs, collect publicly available contact info (email, Facebook, X/Twitter, LinkedIn, Telegram, About pages) so the curator can reach out to authors, inform them about `azblog`, verify attribution/bio details, and honor any preferences or opt-outs.

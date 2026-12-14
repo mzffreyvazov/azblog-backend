@@ -232,15 +232,11 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
 
     private String resolveAuthor(JsonNode entry, Blog blog) {
         JsonNode authors = entry.path("author");
-        if (authors.isArray() && !authors.isEmpty()) {
-            String name = contentExtractor.normalizeAuthor(authors.get(0).path("name").path("$t").asString(""));
-            if (!name.isBlank()
-                    && !"unknown".equalsIgnoreCase(name)
-                    && !"anonymous".equalsIgnoreCase(name)) {
-                return name;
-            }
-        }
-        return blog.getAuthor();
+        String rawName = (authors.isArray() && !authors.isEmpty())
+                ? authors.get(0).path("name").path("$t").asString("")
+                : "";
+        String resolved = contentExtractor.resolveCanonicalAuthor(rawName, blog.getAuthor());
+        return resolved.isBlank() ? null : resolved;
     }
 
     private String resolveCoverImage(JsonNode entry, String contentHtml) {

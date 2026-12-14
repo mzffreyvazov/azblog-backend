@@ -91,12 +91,14 @@ public class IngestionOrchestrator {
         int updated = 0;
         for (Post post : posts) {
             boolean changed = false;
-            if (post.getAuthor() != null && !post.getAuthor().isBlank()) {
-                String normalized = contentExtractor.normalizeAuthor(post.getAuthor());
-                if (!normalized.equals(post.getAuthor())) {
-                    post.setAuthor(normalized);
-                    changed = true;
-                }
+            String normalizedAuthor = contentExtractor.resolveCanonicalAuthor(
+                    post.getAuthor(), post.getBlog().getAuthor());
+            if (!normalizedAuthor.isBlank() && !normalizedAuthor.equals(post.getAuthor())) {
+                post.setAuthor(normalizedAuthor);
+                changed = true;
+            } else if (post.getAuthor() != null && !post.getAuthor().isBlank() && normalizedAuthor.isBlank()) {
+                post.setAuthor(null);
+                changed = true;
             }
             if (post.getBlog().isRequiresTriage()) {
                 String markdown = archivedBodyRepository.findById(post.getId())

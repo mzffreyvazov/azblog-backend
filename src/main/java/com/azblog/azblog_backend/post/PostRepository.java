@@ -66,6 +66,61 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """)
     List<Post> findByCurationStatusWithBlog(@Param("status") CurationStatus status);
 
+    @Query("""
+            SELECT p FROM Post p
+            JOIN FETCH p.blog b
+            WHERE p.curationStatus = :status
+              AND LOWER(COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
+            """)
+    List<Post> findByCurationStatusAndEffectiveAuthorWithBlog(@Param("status") CurationStatus status,
+                                                              @Param("author") String author);
+
+    @Query("""
+            SELECT COUNT(p) FROM Post p
+            JOIN p.blog b
+            WHERE p.curationStatus = :status
+              AND LOWER(COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+            """)
+    long countByCurationStatusAndEffectiveAuthor(@Param("status") CurationStatus status,
+                                                 @Param("author") String author);
+
+    @Query("""
+            SELECT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)
+            FROM Post p
+            JOIN p.blog b
+            GROUP BY COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
+            ORDER BY COUNT(p) DESC, COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
+            """)
+    List<Object[]> findDistinctAuthorsWithCounts();
+
+    @Query("""
+            SELECT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)
+            FROM Post p
+            JOIN p.blog b
+            WHERE p.curationStatus IN :statuses
+            GROUP BY COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
+            ORDER BY COUNT(p) DESC, COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
+            """)
+    List<Object[]> findDistinctPublicAuthorsWithCounts(@Param("statuses") Collection<CurationStatus> statuses);
+
+    @Query("""
+            SELECT DISTINCT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), b.name
+            FROM Post p
+            JOIN p.blog b
+            WHERE p.curationStatus IN :statuses
+            """)
+    List<Object[]> findPublicAuthorSourcePairs(@Param("statuses") Collection<CurationStatus> statuses);
+
+    @Query("""
+            SELECT b.id, COUNT(p)
+            FROM Post p
+            JOIN p.blog b
+            WHERE p.curationStatus IN :statuses
+            GROUP BY b.id
+            """)
+    List<Object[]> countPublicPostsByBlog(@Param("statuses") Collection<CurationStatus> statuses);
+
     @Query("SELECT p FROM Post p JOIN FETCH p.blog b")
     List<Post> findAllWithBlog();
 

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Müəlliflər və Mənbələr — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+
+<main class="page-main">
+    <div class="directory-header">
+        <div>
+            <h1 class="directory-title">Müəlliflər və Mənbələr</h1>
+            <p class="directory-subtitle">
+                Kataloqda dərc edilən bütün müəlliflər və bloq mənbələri. Oxumaq istədiyiniz müəllif və ya mənbəni seçin.
+            </p>
+        </div>
+        <div class="directory-search-wrap">
+            <input type="search"
+                   id="directorySearchInput"
+                   class="directory-search-input"
+                   placeholder="Müəllif və ya mənbə axtar…"
+                   aria-label="Müəllif və ya mənbə axtar"
+                   autocomplete="off">
+        </div>
+    </div>
+
+    <section class="directory-section" aria-labelledby="sources-heading">
+        <div class="directory-section-head">
+            <h2 id="sources-heading">Mənbələr</h2>
+            <span class="directory-count" th:text="${#lists.size(sources)} + ' mənbə'">0 mənbə</span>
+        </div>
+        <div class="directory-grid" id="sourcesGrid">
+            <a th:each="src : ${sources}"
+               th:href="@{/(source=${src.blog().slug})}"
+               th:attr="data-filter-text=${src.blog().name + ' ' + azDates.domainLabel(src.blog().baseUrl)}"
+               class="directory-card">
+                <div class="directory-card-top">
+                    <span class="directory-card-title" th:text="${src.blog().name}">Mənbə</span>
+                    <span class="directory-card-count" th:text="${src.postCount()} + ' yazı'">0 yazı</span>
+                </div>
+                <div class="directory-card-meta">
+                    <span th:text="${azDates.domainLabel(src.blog().baseUrl)}">example.com</span> ·
+                    <span th:text="${src.blog().hostingMode.name() == 'ARCHIVED_MIRROR'} ? 'Arxiv güzgüsü' : (${src.blog().activityStatus.name() == 'DORMANT_LIVE'} ? 'Hibrid arxiv' : 'Aktiv bloq')">Rejim</span>
+                </div>
+            </a>
+        </div>
+    </section>
+
+    <section class="directory-section" aria-labelledby="authors-heading">
+        <div class="directory-section-head">
+            <h2 id="authors-heading">Müəlliflər</h2>
+            <span class="directory-count" th:text="${#lists.size(authors)} + ' müəllif'">0 müəllif</span>
+        </div>
+        <div class="directory-grid" id="authorsGrid">
+            <a th:each="a : ${authors}"
+               th:href="@{/(author=${a.name()})}"
+               th:attr="data-filter-text=${a.name() + ' ' + #strings.listJoin(a.sources(), ' ')}"
+               class="directory-card">
+                <div class="directory-card-top">
+                    <span class="directory-card-title" th:text="${a.name()}">Müəllif</span>
+                    <span class="directory-card-count" th:text="${a.postCount()} + ' yazı'">0 yazı</span>
+                </div>
+                <div class="directory-card-meta"
+                     th:if="${!#lists.isEmpty(a.sources())}"
+                     th:text="${#strings.listJoin(a.sources(), ' · ')}">Mənbə</div>
+            </a>
+        </div>
+        <div id="directoryEmptyMsg" class="directory-empty-msg" hidden>
+            Axtarışa uyğun müəllif və ya mənbə tapılmadı.
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+<script>
+(function () {
+    const input = document.getElementById('directorySearchInput');
+    const emptyMsg = document.getElementById('directoryEmptyMsg');
+    if (!input) return;
+
+    const cards = Array.from(document.querySelectorAll('.directory-card[data-filter-text]'));
+
+    function foldAz(str) {
+        return (str || '')
+            .toLocaleLowerCase('az')
+            .replace(/ə/g, 'a')
+            .replace(/ı/g, 'i')
+            .replace(/ö/g, 'o')
+            .replace(/ü/g, 'u')
+            .replace(/ğ/g, 'g')
+            .replace(/ş/g, 's')
+            .replace(/ç/g, 'c');
+    }
+
+    input.addEventListener('input', function () {
+        const raw = input.value.trim().toLocaleLowerCase('az');
+        const folded = foldAz(raw).replace(/e/g, 'a');
+        let visible = 0;
+        for (const card of cards) {
+            const text = card.getAttribute('data-filter-text') || '';
+            const rawText = text.toLocaleLowerCase('az');
+            const foldedText = foldAz(text).replace(/e/g, 'a');
+            const match = !raw || rawText.includes(raw) || foldedText.includes(folded);
+            card.hidden = !match;
+            if (match) visible++;
+        }
+        if (emptyMsg) {
+            emptyMsg.hidden = visible > 0;
+        }
+    });
+})();
+</script>
+
+</body>
+</html>

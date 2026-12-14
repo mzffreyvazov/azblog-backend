@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&subset=latin-ext&display=swap" rel="stylesheet">
-    <link rel="stylesheet" th:href="@{/css/editorial.css}">
+    <link rel="stylesheet" th:href="@{/css/editorial.css(v='2')}">
 </head>
 <body>
 
@@ -18,27 +18,23 @@
         <nav class="header-nav" aria-label="Əsas filtrlər">
             <a th:href="@{/}"
                class="nav-link"
-               th:classappend="${activeMode == 'all' and (activeSource == null or activeSource == '')} ? ' is-active' : ''">Hamısı</a>
+               th:classappend="${activeMode == 'all' and (activeSource == null or activeSource == '') and (activeAuthor == null or activeAuthor == '')} ? ' is-active' : ''">Hamısı</a>
             <a th:href="@{/(mode='active')}"
                class="nav-link"
-               th:classappend="${activeMode == 'active' and (activeSource == null or activeSource == '')} ? ' is-active' : ''">Aktiv</a>
+               th:classappend="${activeMode == 'active' and (activeSource == null or activeSource == '') and (activeAuthor == null or activeAuthor == '')} ? ' is-active' : ''">Aktiv</a>
             <a th:href="@{/(mode='archive')}"
                class="nav-link"
-               th:classappend="${activeMode == 'archive' and (activeSource == null or activeSource == '')} ? ' is-active' : ''">Arxiv</a>
-
-            <span class="nav-divider" aria-hidden="true" th:if="${blogs != null and !blogs.isEmpty()}"></span>
-
-            <a th:each="b : ${blogs}"
-               th:href="@{/(source=${b.slug})}"
-               th:text="${b.name}"
+               th:classappend="${activeMode == 'archive' and (activeSource == null or activeSource == '') and (activeAuthor == null or activeAuthor == '')} ? ' is-active' : ''">Arxiv</a>
+            <a th:href="@{/authors}"
                class="nav-link"
-               th:classappend="${activeSource == b.slug} ? ' is-active' : ''">Mənbə</a>
+               th:classappend="${activeMode == 'authors'} ? ' is-active' : ''">Müəlliflər və Mənbələr</a>
         </nav>
 
         <div class="header-actions">
             <form th:action="@{/}" method="get" class="search-form" role="search">
-                <input type="hidden" name="mode" th:if="${activeMode != null and activeMode != '' and activeMode != 'all'}" th:value="${activeMode}">
+                <input type="hidden" name="mode" th:if="${activeMode != null and activeMode != '' and activeMode != 'all' and activeMode != 'authors'}" th:value="${activeMode}">
                 <input type="hidden" name="source" th:if="${activeSource != null and activeSource != ''}" th:value="${activeSource}">
+                <input type="hidden" name="author" th:if="${activeAuthor != null and activeAuthor != ''}" th:value="${activeAuthor}">
                 <input type="search"
                        name="q"
                        class="search-input"

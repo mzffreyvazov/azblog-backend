@@ -10,17 +10,21 @@
 
 ---
 
-## 1. Already Fetched / Onboarded (3)
+## 1. Already Fetched / Onboarded (5)
 
-| Site / Blog | URL | Ingest Method | Status | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| Baku Research Institute | https://bakuresearchinstitute.org/ | `WORDPRESS_API` | **Fetched** (100 posts) | Active; auto-published (`requires_triage: false`); `/en/` excluded |
-| Əli Novruzov | http://alinovruzov.com/ | `WAYBACK_CDX` | **Fetched** (155 posts) | Archive; 74 published + 81 held in triage |
-| Rasional | https://rasional.org/ | `WAYBACK_CDX` | **Fetched** (28 posts) | Archive (`wayback_to: 20220301`); 25 essays published + 3 video samples in triage |
+> *Last synced with live database: `2026-12-14` (**5** sources, **340** total posts [`247` public / `93` in triage / `230` mirrored bodies], **34** unique canonical authors, **399** stored local images).*
+
+| Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| Baku Research Institute | https://bakuresearchinstitute.org/ | `WORDPRESS_API` | `ACTIVE` / `EXTERNAL_LINK` | **100** (`100` / `0`) | 23 | — *(live hotlinks)* | Auto-published (`requires_triage: false`); `/en/` excluded |
+| Əli Novruzov | http://alinovruzov.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **155** (`75` / `80`) | 1 | `46` stored (`53` failed) | Full archive mirrored locally; essays live, short clippings in triage |
+| Rasional | https://rasional.org/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **28** (`25` / `3`) | 8 | `22` stored (`6` failed) | Archive (`wayback_to: 20220301`); `25` essays + `3` video samples |
+| İlkin Hacıyev | https://ilkinhajiyev.blogspot.com/ | `BLOGGER_ATOM` + Wayback | `DORMANT_LIVE` / Hybrid `<2015` | **17** (`13` / `4`) | 1 | `39` stored (`0` failed) | Live feed + Wayback `archive_backfill: true`; `16` mirrored bodies (`bleed_count: 0`) |
+| Araz Yusubov | https://arazyusubov.wordpress.com/ | `WORDPRESS_COM_API` | `ACTIVE` / Hybrid `<2015` | **40** (`34` / `6`) | 1 | `292` stored (`0` failed) | `31` pre-2015 posts locally mirrored; post-2015 link externally |
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (23)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (22)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
@@ -45,17 +49,15 @@
 | http://kingwhim.blogspot.com/ | Şahnaz Həsənova | Live | — |
 | http://xeyali.blogspot.com/ | Əli İsmayılov | Live | — |
 | http://arastunorujlu.blogspot.com/ | Ərəstun Oruclu | Live | — |
-| https://ilkinhajiyev.blogspot.com/ | İlkin Hacıyev | **Live + Wayback** | Fetch **both** live and Wayback archive — many older posts exist only in archive |
 | https://isagambar.blogspot.com/ | İsa Qəmbər | Live | — |
 
 ---
 
-## 3. Backlog — Live / Accessible WordPress.com & LiveJournal (21)
+## 3. Backlog — Live / Accessible WordPress.com & LiveJournal (20)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
 | https://beyimhasanli.wordpress.com/ | Bəyim Həsənli | Live | — |
-| https://arazyusubov.wordpress.com/ | Araz Yusubov | Live | — |
 | https://ateistadam.wordpress.com/ | — | Live | Identify author & contact if available |
 | https://telmansoy.wordpress.com/ | Ülvi Telmansoy | Live | — |
 | https://akarimli.wordpress.com/ | Əli Kərimli | Live | — |
@@ -118,5 +120,8 @@
 | Metric | Count |
 | :--- | :---: |
 | **Total sites tracked** | **75** |
-| **Already fetched & onboarded** | **3** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`) |
-| **Remaining in backlog** | **72** (`23` Live/Check Blogspot + `21` Live/Check WordPress/LiveJournal + `28` Wayback Archives) |
+| **Already fetched & onboarded** | **5** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`) |
+| **Remaining in backlog** | **70** (`22` Live/Check Blogspot + `20` Live/Check WordPress/LiveJournal + `28` Wayback Archives) |
+| **Total ingested posts** | **340** (`247` published/featured · `93` pending triage · `230` locally mirrored) |
+| **Unique canonical authors (ingested)** | **34** |
+| **Preserved local media assets** | **399 `STORED`** (`59` unrecoverable Wayback `FAILED` assets omitted cleanly) |

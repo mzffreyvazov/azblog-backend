@@ -231,11 +231,9 @@ public class WordPressComApiIngestionStrategy implements IngestionStrategy {
     }
 
     private String resolveAuthor(JsonNode item, Blog blog) {
-        String name = contentExtractor.normalizeAuthor(item.path("author").path("name").asString(""));
-        if (!name.isBlank()) {
-            return name;
-        }
-        return blog.getAuthor();
+        String resolved = contentExtractor.resolveCanonicalAuthor(
+                item.path("author").path("name").asString(""), blog.getAuthor());
+        return resolved.isBlank() ? null : resolved;
     }
 
     private String resolveCoverImage(JsonNode item, String contentHtml) {

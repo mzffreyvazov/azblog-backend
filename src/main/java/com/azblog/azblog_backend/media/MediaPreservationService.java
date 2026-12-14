@@ -17,8 +17,11 @@ import com.vladsch.flexmark.util.ast.VisitHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,10 +31,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -48,7 +54,9 @@ public class MediaPreservationService {
 
     private static final Logger log = LoggerFactory.getLogger(MediaPreservationService.class);
     private static final int MIN_IMAGE_BYTES = 150;
+    private static final int MAX_CDX_IMAGE_FALLBACKS = 3;
     private static final Pattern MULTI_NEWLINES = Pattern.compile("\\n{3,}");
+    private static final Pattern SMALL_WP_RESIZE = Pattern.compile("(?:-\\d+x\\d+\\.|[?&]w=\\d{1,3}(?:&|$)|[?&]fit=\\d{1,3}%2C)", Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter WAYBACK_TS_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final MediaAssetRepository mediaAssetRepository;
@@ -58,6 +66,7 @@ public class MediaPreservationService {
     private final ContentExtractor contentExtractor;
     private final PostRepository postRepository;
     private final ArchivedBodyRepository archivedBodyRepository;
+    private final ObjectMapper objectMapper;
     private final Parser markdownParser;
 
     public MediaPreservationService(MediaAssetRepository mediaAssetRepository,
@@ -66,7 +75,8 @@ public class MediaPreservationService {
                                     MediaProperties mediaProperties,
                                     ContentExtractor contentExtractor,
                                     PostRepository postRepository,
-                                    ArchivedBodyRepository archivedBodyRepository) {
+                                    ArchivedBodyRepository archivedBodyRepository,
+                                    ObjectMapper objectMapper) {
         this.mediaAssetRepository = mediaAssetRepository;
         this.mediaStorage = mediaStorage;
         this.httpClient = httpClient;
@@ -74,10 +84,15 @@ public class MediaPreservationService {
         this.contentExtractor = contentExtractor;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
+        this.objectMapper = objectMapper;
         this.markdownParser = Parser.builder().build();
     }
 
     public PreservationResult preserveMediaForPost(Post post, ArchivedBody archivedBody) {
+        return preserveMediaForPost(post, archivedBody, false);
+    }
+
+    public PreservationResult preserveMediaForPost(Post post, ArchivedBody archivedBody, boolean retryFailed) {
         if (post == null || post.getId() == null) {
             return new PreservationResult(0, 0);
         }
@@ -117,7 +132,7 @@ public class MediaPreservationService {
                     for (Map.Entry<String, Boolean> entry : uniqueUrls.entrySet()) {
                         tasks.add(() -> Map.entry(
                                 entry.getKey(),
-                                resolveOrDownload(post, archivedBody, entry.getKey(), entry.getValue())
+                                resolveOrDownload(post, archivedBody, entry.getKey(), entry.getValue(), retryFailed)
                         ));
                     }
                     List<Future<Map.Entry<String, MediaAsset>>> futures = pool.invokeAll(tasks);
@@ -159,7 +174,7 @@ public class MediaPreservationService {
 
                 MediaAsset asset = resolvedByRawUrl.get(cleanOriginal);
                 if (asset == null) {
-                    asset = resolveOrDownload(post, archivedBody, cleanOriginal, false);
+                    asset = resolveOrDownload(post, archivedBody, cleanOriginal, false, retryFailed);
                     resolvedByRawUrl.put(cleanOriginal, asset);
                     if (asset.getStatus() == MediaStatus.STORED) {
                         storedCount++;
@@ -197,7 +212,7 @@ public class MediaPreservationService {
                 } else {
                     MediaAsset coverAsset = resolvedByRawUrl.get(cleanCover);
                     if (coverAsset == null) {
-                        coverAsset = resolveOrDownload(post, archivedBody, cleanCover, true);
+                        coverAsset = resolveOrDownload(post, archivedBody, cleanCover, true, retryFailed);
                         resolvedByRawUrl.put(cleanCover, coverAsset);
                         if (coverAsset.getStatus() == MediaStatus.STORED) {
                             storedCount++;
@@ -220,6 +235,26 @@ public class MediaPreservationService {
             newCover = firstLocalBodyUrl;
         }
 
+        if (retryFailed) {
+            for (MediaAsset existingAsset : mediaAssetRepository.findByPostId(post.getId())) {
+                if (existingAsset.getStatus() == MediaStatus.FAILED
+                        && existingAsset.getOriginalUrl() != null
+                        && !resolvedByRawUrl.containsKey(existingAsset.getOriginalUrl())) {
+                    MediaAsset retried = resolveOrDownload(
+                            post, archivedBody, existingAsset.getOriginalUrl(), existingAsset.isCover(), true);
+                    resolvedByRawUrl.put(existingAsset.getOriginalUrl(), retried);
+                    if (retried.getStatus() == MediaStatus.STORED && retried.getStorageKey() != null) {
+                        storedCount++;
+                        if (newCover == null || newCover.isBlank()) {
+                            newCover = "/media/" + retried.getStorageKey();
+                        }
+                    } else if (retried.getStatus() == MediaStatus.FAILED) {
+                        failedCount++;
+                    }
+                }
+            }
+        }
+
         if (!Objects.equals(currentCover, newCover)) {
             post.setCoverImageUrl(newCover);
             postRepository.save(post);
@@ -232,6 +267,14 @@ public class MediaPreservationService {
                                         ArchivedBody archivedBody,
                                         String originalUrl,
                                         boolean isCover) {
+        return resolveOrDownload(post, archivedBody, originalUrl, isCover, false);
+    }
+
+    public MediaAsset resolveOrDownload(Post post,
+                                        ArchivedBody archivedBody,
+                                        String originalUrl,
+                                        boolean isCover,
+                                        boolean retryFailed) {
         String cleanOriginal = WaybackUrlResolver.stripWaybackPrefix(originalUrl);
         Optional<MediaAsset> existingForPost = mediaAssetRepository.findByPostIdAndOriginalUrl(post.getId(), cleanOriginal);
         if (existingForPost.isPresent()) {
@@ -245,7 +288,7 @@ public class MediaPreservationService {
                     && mediaStorage.exists(existing.getStorageKey())) {
                 return existing;
             }
-            if (existing.getStatus() == MediaStatus.FAILED) {
+            if (existing.getStatus() == MediaStatus.FAILED && !retryFailed) {
                 return existing;
             }
         }
@@ -268,30 +311,59 @@ public class MediaPreservationService {
         }
 
         String waybackTimestamp = resolveWaybackTimestamp(post, archivedBody);
-        String waybackImageUrl = WaybackUrlResolver.toWaybackImageUrl(cleanOriginal, waybackTimestamp);
+        String primaryWaybackUrl = WaybackUrlResolver.toWaybackImageUrl(cleanOriginal, waybackTimestamp);
         boolean archivedFirst = isArchivedFirst(post, archivedBody);
 
         MediaAsset asset = existingForPost.orElseGet(MediaAsset::new);
         asset.setPost(post);
         asset.setOriginalUrl(cleanOriginal);
-        asset.setWaybackUrl(waybackImageUrl);
+        asset.setWaybackUrl(primaryWaybackUrl);
         asset.setCover(asset.isCover() || isCover);
 
-        List<String> candidates = new ArrayList<>();
+        List<String> variants = WaybackUrlResolver.buildImageUrlVariants(cleanOriginal);
+        Set<String> candidates = new LinkedHashSet<>();
         if (archivedFirst) {
-            if (waybackImageUrl != null) {
-                candidates.add(waybackImageUrl);
+            for (String variant : variants) {
+                String wbUrl = WaybackUrlResolver.toWaybackImageUrl(variant, waybackTimestamp);
+                if (wbUrl != null) {
+                    candidates.add(wbUrl);
+                }
             }
-            if (!isSameHost(cleanOriginal, post.getBlog().getBaseUrl())) {
-                candidates.add(cleanOriginal);
+            for (String variant : variants) {
+                if (!isSameHost(variant, post.getBlog().getBaseUrl())) {
+                    candidates.add(variant);
+                }
             }
         } else {
-            candidates.add(cleanOriginal);
-            if (waybackImageUrl != null) {
-                candidates.add(waybackImageUrl);
+            candidates.addAll(variants);
+            for (String variant : variants) {
+                String wbUrl = WaybackUrlResolver.toWaybackImageUrl(variant, waybackTimestamp);
+                if (wbUrl != null) {
+                    candidates.add(wbUrl);
+                }
             }
         }
 
+        MediaAsset downloadedAsset = tryDownloadCandidates(asset, candidates);
+        if (downloadedAsset != null) {
+            return downloadedAsset;
+        }
+
+        if (archivedFirst || primaryWaybackUrl != null) {
+            List<String> cdxCandidates = lookupCdxImageCandidates(cleanOriginal);
+            if (!cdxCandidates.isEmpty()) {
+                MediaAsset cdxRecovered = tryDownloadCandidates(asset, cdxCandidates);
+                if (cdxRecovered != null) {
+                    return cdxRecovered;
+                }
+            }
+        }
+
+        asset.setStatus(MediaStatus.FAILED);
+        return mediaAssetRepository.save(asset);
+    }
+
+    private MediaAsset tryDownloadCandidates(MediaAsset asset, Iterable<String> candidates) {
         for (String targetUrl : candidates) {
             try {
                 if (targetUrl.contains("web.archive.org") && mediaProperties.getWaybackMediaDelayMs() > 0) {
@@ -307,6 +379,9 @@ public class MediaPreservationService {
                 String sha256 = sha256Hex(downloaded.bytes());
                 String storageKey = mediaStorage.store(sha256, validated.extension(), downloaded.bytes());
 
+                if (targetUrl.contains("web.archive.org")) {
+                    asset.setWaybackUrl(targetUrl);
+                }
                 asset.setSha256(sha256);
                 asset.setStorageKey(storageKey);
                 asset.setContentType(validated.mimeType());
@@ -319,9 +394,69 @@ public class MediaPreservationService {
                 log.debug("Failed downloading media candidate {}: {}", targetUrl, e.getMessage());
             }
         }
+        return null;
+    }
 
-        asset.setStatus(MediaStatus.FAILED);
-        return mediaAssetRepository.save(asset);
+    private List<String> lookupCdxImageCandidates(String originalUrl) {
+        String unwrapped = WaybackUrlResolver.unwrapPhotonProxy(originalUrl);
+        String baseWithoutQuery = WaybackUrlResolver.stripQueryString(unwrapped);
+        if (baseWithoutQuery == null || baseWithoutQuery.isBlank()) {
+            return List.of();
+        }
+        String queryUrl = "https://web.archive.org/cdx/search/cdx?url="
+                + URLEncoder.encode(baseWithoutQuery + "*", StandardCharsets.UTF_8)
+                + "&output=json&fl=timestamp,original"
+                + "&filter=statuscode:200"
+                + "&filter=" + URLEncoder.encode("mimetype:image/.*", StandardCharsets.UTF_8)
+                + "&collapse=digest&limit=15";
+        try {
+            long delay = Math.max(350L, mediaProperties.getWaybackMediaDelayMs());
+            Thread.sleep(delay);
+            String body = httpClient.fetchUtf8(queryUrl);
+            if (body == null || !body.stripLeading().startsWith("[")) {
+                return List.of();
+            }
+            JsonNode root = objectMapper.readTree(body);
+            if (!root.isArray() || root.size() <= 1) {
+                return List.of();
+            }
+
+            List<CdxImageCapture> captures = new ArrayList<>();
+            for (int i = 1; i < root.size(); i++) {
+                JsonNode row = root.get(i);
+                if (!row.isArray() || row.size() < 2) {
+                    continue;
+                }
+                String ts = row.get(0).asString("");
+                String orig = row.get(1).asString("");
+                if (ts.isBlank() || orig.isBlank()) {
+                    continue;
+                }
+                captures.add(new CdxImageCapture(ts, orig));
+            }
+
+            captures.sort(Comparator
+                    .comparing((CdxImageCapture c) -> SMALL_WP_RESIZE.matcher(c.originalUrl()).find() ? 1 : 0)
+                    .thenComparing(Comparator.comparing(CdxImageCapture::timestamp).reversed()));
+
+            Set<String> wbUrls = new LinkedHashSet<>();
+            for (CdxImageCapture capture : captures) {
+                String wbUrl = WaybackUrlResolver.toWaybackImageUrl(capture.originalUrl(), capture.timestamp());
+                if (wbUrl != null) {
+                    wbUrls.add(wbUrl);
+                }
+                if (wbUrls.size() >= MAX_CDX_IMAGE_FALLBACKS) {
+                    break;
+                }
+            }
+            return new ArrayList<>(wbUrls);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        } catch (Exception e) {
+            log.debug("CDX image lookup failed for {}: {}", baseWithoutQuery, e.getMessage());
+            return List.of();
+        }
     }
 
     private boolean isArchivedFirst(Post post, ArchivedBody archivedBody) {
@@ -473,6 +608,9 @@ public class MediaPreservationService {
     }
 
     private record SpanReplacement(int start, int end, String replacement) {
+    }
+
+    private record CdxImageCapture(String timestamp, String originalUrl) {
     }
 
     public record PreservationResult(int storedCount, int failedCount) {
