@@ -13,7 +13,13 @@ The MVP prioritizes a working end-to-end pipeline—ingestion, editorial curatio
 
 ## 2. Core Principles & Constraints
 
-* **Quality over volume:** Scraped posts never go straight to the public site. Every post passes through an editorial triage queue (`pending` -> `published` / `featured` / `rejected`).
+* **Per-source editorial control & automated "not-worthy" filtering:**
+    * By default (`requires_triage: false`), all newly ingested posts from trusted sources (e.g., `Baku Research Institute`) are automatically set to `PUBLISHED` and appear on the public feed immediately.
+    * For sources marked `requires_triage: true` in `sources.yaml` (e.g., archival personal blogs like `alinovruzov.com` that mix short news clippings with full essays), every post is saved in full to PostgreSQL (and `archived_bodies`) and evaluated by the **Post Quality Filter**:
+        * **Passes filter (`flagged_for_review: false`):** Automatically set to `PUBLISHED` and shown on the public site immediately.
+        * **Deemed potentially not worthy (`flagged_for_review: true` + `review_reason`):** Held in `/admin/triage` as `PENDING` so the editor can review the flagged items and decide whether to `Publish`, `Feature`, or `Reject`.
+        * **Signals that flag a post as potentially not worthy:** Short length (`< 150` words), brief wire-news clippings opening with news-agency attributions (`verdiyi xəbərə görə`, `APA`, `Lent.az`, `Trend`, `Day.az`), or thin non-essay snippets (`< 220` words without multi-paragraph structure or essay/cultural tags).
+        * *(Phase 2 enhancement: combine these structural rules with local LLM / embedding quality scoring.)*
 * **Strict hosting split:**
     * `EXTERNAL_LINK`: Used for all live/active blogs. Only metadata, a short excerpt, and an outbound link are displayed publicly. Full text is stored internally solely for search indexing and embeddings.
     * `ARCHIVED_MIRROR`: Used strictly for dead/Wayback-only blogs. Clean Markdown content is rendered on the platform with an attribution banner (original author, publication date, original URL, and Wayback Machine snapshot URL).
@@ -28,6 +34,7 @@ The MVP prioritizes a working end-to-end pipeline—ingestion, editorial curatio
 * **Source Registry (`sources.yaml` -> `blogs` table):** Seed and manage an initial list of live blogs (RSS/Atom) and Wayback-only blogs.
 * **Strategy-Based Ingestion Pipeline:**
     * `RssIngestionStrategy`: Parses RSS/Atom feeds (e.g., `/rss`) and extracts full text for internal indexing.
+    * `WordPressApiIngestionStrategy`: Queries paginated WordPress REST APIs (`/wp-json/wp/v2/posts?_embed=1`) to backfill historical articles, cover images, authors, and tags without per-page scraping, respecting `exclude_url_patterns` (e.g., `/en/`).
     * `WaybackCdxIngestionStrategy`: Queries the Wayback CDX API for archived URLs, filters non-post paths, fetches raw snapshots politely, extracts clean article HTML, and converts it to Markdown.
     * **Two-tier extraction:** Generic readability extraction by default; optional per-blog CSS selector overrides via `extraction_config` (`jsonb`) only when a site's layout breaks.
 * **Editorial Triage Queue:** A basic private admin view/API to review `pending` posts, mark them as `published`, `featured`, or `rejected`, and optionally add a short `curator_note`.
@@ -81,6 +88,7 @@ sources:
     baseUrl: "oldblog.az"
     ingestMethod: WAYBACK_CDX
     hostingMode: ARCHIVED_MIRROR
+    requiresTriage: true
     extractionConfig:
       excludeUrlPatterns:
         - "/tag/"

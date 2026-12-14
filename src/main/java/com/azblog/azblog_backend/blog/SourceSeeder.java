@@ -71,6 +71,7 @@ public class SourceSeeder implements ApplicationRunner {
         String author = getString(map, "author");
         IngestMethod ingestMethod = IngestMethod.valueOf(getString(map, "ingest_method", "ingestMethod"));
         HostingMode hostingMode = HostingMode.valueOf(getString(map, "hosting_mode", "hostingMode"));
+        boolean requiresTriage = getBoolean(map, false, "requires_triage", "requiresTriage");
         ExtractionConfig extractionConfig = parseExtractionConfig(map);
 
         Blog blog = blogRepository.findByBaseUrl(baseUrl).orElseGet(Blog::new);
@@ -84,6 +85,7 @@ public class SourceSeeder implements ApplicationRunner {
         blog.setFeedUrl(feedUrl);
         blog.setIngestMethod(ingestMethod);
         blog.setHostingMode(hostingMode);
+        blog.setRequiresTriage(requiresTriage);
         blog.setExtractionConfig(extractionConfig);
 
         blogRepository.save(blog);
@@ -95,20 +97,43 @@ public class SourceSeeder implements ApplicationRunner {
         if (!(cfgObj instanceof Map<?, ?> cfgMap)) {
             return null;
         }
-        Object patternsObj = cfgMap.containsKey("exclude_url_patterns")
-                ? cfgMap.get("exclude_url_patterns")
-                : cfgMap.get("excludeUrlPatterns");
-        List<String> patterns = new ArrayList<>();
-        if (patternsObj instanceof List<?> list) {
-            for (Object p : list) {
-                if (p != null) {
-                    patterns.add(p.toString());
-                }
-            }
-        }
+        List<String> excludePatterns = getStringList(cfgMap, "exclude_url_patterns", "excludeUrlPatterns");
+        List<String> includePatterns = getStringList(cfgMap, "include_url_patterns", "includeUrlPatterns");
         String contentSelector = getString(cfgMap, "content_selector", "contentSelector");
         String dateSelector = getString(cfgMap, "date_selector", "dateSelector");
-        return new ExtractionConfig(patterns, contentSelector, dateSelector);
+        String waybackTo = getString(cfgMap, "wayback_to", "waybackTo");
+
+        ExtractionConfig config = new ExtractionConfig(excludePatterns, contentSelector, dateSelector);
+        config.setIncludeUrlPatterns(includePatterns);
+        config.setWaybackTo(waybackTo);
+
+        Object limitsObj = cfgMap.containsKey("pattern_limits") ? cfgMap.get("pattern_limits") : cfgMap.get("patternLimits");
+        if (limitsObj instanceof Map<?, ?> limitsMap) {
+            java.util.Map<String, Integer> parsedLimits = new java.util.LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : limitsMap.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    parsedLimits.put(e.getKey().toString(), Integer.parseInt(e.getValue().toString().trim()));
+                }
+            }
+            config.setPatternLimits(parsedLimits);
+        }
+        return config;
+    }
+
+    private List<String> getStringList(Map<?, ?> map, String... keys) {
+        List<String> result = new ArrayList<>();
+        for (String key : keys) {
+            Object obj = map.get(key);
+            if (obj instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item != null) {
+                        result.add(item.toString());
+                    }
+                }
+                break;
+            }
+        }
+        return result;
     }
 
     private String getString(Map<?, ?> map, String... keys) {
@@ -122,5 +147,18 @@ public class SourceSeeder implements ApplicationRunner {
             }
         }
         return null;
+    }
+
+    private boolean getBoolean(Map<?, ?> map, boolean defaultValue, String... keys) {
+        for (String key : keys) {
+            Object val = map.get(key);
+            if (val instanceof Boolean bool) {
+                return bool;
+            }
+            if (val != null) {
+                return Boolean.parseBoolean(val.toString().trim());
+            }
+        }
+        return defaultValue;
     }
 }

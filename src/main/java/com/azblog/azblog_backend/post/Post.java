@@ -71,6 +71,12 @@ public class Post {
     @Column(name = "curation_status", nullable = false)
     private CurationStatus curationStatus = CurationStatus.PENDING;
 
+    @Column(name = "flagged_for_review", nullable = false)
+    private boolean flaggedForReview = false;
+
+    @Column(name = "review_reason")
+    private String reviewReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -194,6 +200,22 @@ public class Post {
         this.curationStatus = curationStatus;
     }
 
+    public boolean isFlaggedForReview() {
+        return flaggedForReview;
+    }
+
+    public void setFlaggedForReview(boolean flaggedForReview) {
+        this.flaggedForReview = flaggedForReview;
+    }
+
+    public String getReviewReason() {
+        return reviewReason;
+    }
+
+    public void setReviewReason(String reviewReason) {
+        this.reviewReason = reviewReason;
+    }
+
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -210,5 +232,19 @@ public class Post {
             return blog.getAuthor();
         }
         return blog != null ? blog.getName() : "";
+    }
+
+    /**
+     * True when the post author is non-empty and differs from the parent blog's name.
+     */
+    public boolean hasDistinctAuthor() {
+        String display = getDisplayAuthor();
+        if (display == null || display.isBlank()) {
+            return false;
+        }
+        if (blog == null || blog.getName() == null) {
+            return true;
+        }
+        return !display.trim().equalsIgnoreCase(blog.getName().trim());
     }
 }

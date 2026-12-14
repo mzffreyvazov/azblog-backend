@@ -43,6 +43,9 @@ public class Blog {
     @Column(name = "hosting_mode", nullable = false)
     private HostingMode hostingMode;
 
+    @Column(name = "requires_triage", nullable = false)
+    private boolean requiresTriage = false;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "extraction_config", columnDefinition = "jsonb")
     private ExtractionConfig extractionConfig;
@@ -111,6 +114,14 @@ public class Blog {
 
     public void setHostingMode(HostingMode hostingMode) {
         this.hostingMode = hostingMode;
+    }
+
+    public boolean isRequiresTriage() {
+        return requiresTriage;
+    }
+
+    public void setRequiresTriage(boolean requiresTriage) {
+        this.requiresTriage = requiresTriage;
     }
 
     public ExtractionConfig getExtractionConfig() {

@@ -75,7 +75,7 @@ public class RssIngestionStrategy implements IngestionStrategy {
         int maxPosts = properties.getMaxPostsPerRun();
 
         for (SyndEntry entry : feed.getEntries()) {
-            if (results.size() >= maxPosts) {
+            if (maxPosts > 0 && results.size() >= maxPosts) {
                 break;
             }
             String rawLink = entry.getLink() != null ? entry.getLink() : entry.getUri();
@@ -200,12 +200,12 @@ public class RssIngestionStrategy implements IngestionStrategy {
     }
 
     private String resolveAuthor(SyndEntry entry, Blog blog) {
-        String author = contentExtractor.cleanText(entry.getAuthor());
+        String author = contentExtractor.normalizeAuthor(entry.getAuthor());
         if (!author.isBlank()) {
             return author;
         }
         if (entry.getModule(DCModule.URI) instanceof DCModule dc) {
-            String creator = contentExtractor.cleanText(dc.getCreator());
+            String creator = contentExtractor.normalizeAuthor(dc.getCreator());
             if (!creator.isBlank()) {
                 return creator;
             }

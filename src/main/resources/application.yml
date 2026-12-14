@@ -54,6 +54,6 @@ azblog:
   ingestion:
     max-posts-per-run: 15
     wayback-delay-ms: 1500
-    cdx-limit: 250
+    cdx-limit: 5000
     http-timeout-seconds: 60
     user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AzBlog/1.0"

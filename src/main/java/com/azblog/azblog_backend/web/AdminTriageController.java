@@ -71,13 +71,30 @@ public class AdminTriageController {
 
     @PostMapping("/ingest/{blogId}")
     public String ingestBlog(@PathVariable("blogId") Long blogId,
+                             @RequestParam(name = "all", defaultValue = "false") boolean fetchAll,
+                             @RequestParam(name = "limit", required = false) Integer limit,
                              RedirectAttributes redirectAttributes) {
-        IngestionResult result = ingestionOrchestrator.ingestBlog(blogId);
+        IngestionResult result;
+        if (fetchAll) {
+            result = ingestionOrchestrator.ingestBlog(blogId, 0);
+        } else if (limit != null && limit > 0) {
+            result = ingestionOrchestrator.ingestBlog(blogId, limit);
+        } else {
+            result = ingestionOrchestrator.ingestBlog(blogId);
+        }
         String msg = result.isSuccess()
                 ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d).",
                         result.blogName(), result.savedCount(), result.fetchedCount(), result.skippedDuplicateCount())
                 : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
         redirectAttributes.addFlashAttribute("flashMessage", msg);
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/triage/refresh-metadata")
+    public String refreshMetadata(RedirectAttributes redirectAttributes) {
+        int updated = ingestionOrchestrator.refreshExistingMetadata();
+        redirectAttributes.addFlashAttribute("flashMessage",
+                "Mövcud yazılar yenidən qiymətləndirildi (" + updated + " yazı yeniləndi).");
         return "redirect:/admin/triage";
     }
 

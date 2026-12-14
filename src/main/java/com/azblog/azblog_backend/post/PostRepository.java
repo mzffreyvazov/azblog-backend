@@ -59,9 +59,12 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             SELECT p FROM Post p
             JOIN FETCH p.blog b
             WHERE p.curationStatus = :status
-            ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
             """)
     List<Post> findByCurationStatusWithBlog(@Param("status") CurationStatus status);
+
+    @Query("SELECT p FROM Post p JOIN FETCH p.blog b")
+    List<Post> findAllWithBlog();
 
     long countByCurationStatus(CurationStatus status);
 }

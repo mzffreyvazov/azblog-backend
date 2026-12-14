@@ -20,11 +20,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,15 +38,16 @@ import java.util.regex.Pattern;
 public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(WaybackCdxIngestionStrategy.class);
-    private static final int MIN_ARTICLE_CHARS = 80;
+    private static final int MIN_ARTICLE_CHARS = 40;
 
     private static final List<String> DEFAULT_EXCLUDED_PATTERNS = List.of(
             "/tag/", "/category/", "/page/", "/feed/", "/wp-",
-            "/author/", "/comments/", "/trackback/", "/xmlrpc", "/search/"
+            "/author/", "/comments/", "/trackback/", "/xmlrpc", "/search/", "/amp/",
+            "/.well-known/", "/cgi-sys/", "/cdn-cgi/"
     );
     private static final List<String> STATIC_EXTENSIONS = List.of(
             ".xml", ".rss", ".atom", ".css", ".js", ".jpg", ".jpeg",
-            ".png", ".gif", ".webp", ".svg", ".ico", ".pdf", ".txt", ".json"
+            ".png", ".gif", ".webp", ".svg", ".ico", ".pdf", ".txt", ".json", ".cgi"
     );
     private static final Pattern DATE_ARCHIVE_PATH = Pattern.compile("^/\\d{4}(?:/\\d{2}(?:/\\d{2})?)?/?$");
     private static final Pattern URL_DATE_PATTERN = Pattern.compile("/(\\d{4})/(\\d{2})/(\\d{2})/");
@@ -72,16 +75,33 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
     @Override
     public List<RawPost> fetch(Blog blog, Set<String> existingCanonicalUrls) {
+        List<RawPost> results = new ArrayList<>();
+        fetchAndConsume(blog, existingCanonicalUrls, properties.getMaxPostsPerRun(), results::add);
+        return results;
+    }
+
+    @Override
+    public int fetchAndConsume(Blog blog,
+                               Set<String> existingCanonicalUrls,
+                               int maxPosts,
+                               Consumer<RawPost> onPost) {
         String host = UrlNormalizer.extractHost(blog.getBaseUrl());
         if (host.isBlank()) {
             log.warn("Cannot determine host for Wayback blog '{}'", blog.getName());
-            return List.of();
+            return 0;
         }
+
+        ExtractionConfig config = blog.getExtractionConfig();
+        String waybackTo = config != null ? config.getWaybackTo() : null;
 
         String cdxUrl = "https://web.archive.org/cdx/search/cdx?url="
                 + URLEncoder.encode(host + "/*", StandardCharsets.UTF_8)
-                + "&output=json&filter=statuscode:200&filter=mimetype:text/html&collapse=urlkey"
-                + "&limit=" + properties.getCdxLimit();
+                + "&output=json&fl=timestamp,original"
+                + "&filter=statuscode:200&filter=mimetype:text/html"
+                + "&filter=" + URLEncoder.encode("!original:.*\\?.*", StandardCharsets.UTF_8)
+                + (waybackTo != null && !waybackTo.isBlank() ? "&to=" + URLEncoder.encode(waybackTo.trim(), StandardCharsets.UTF_8) : "")
+                + "&collapse=urlkey"
+                + (properties.getCdxLimit() > 0 ? "&limit=" + properties.getCdxLimit() : "");
 
         List<CdxCandidate> candidates;
         try {
@@ -91,14 +111,24 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
             throw new IllegalStateException("Failed to query Wayback CDX API for " + host + ": " + e.getMessage(), e);
         }
 
-        log.info("Wayback CDX returned {} eligible new candidate URLs for '{}'", candidates.size(), blog.getName());
+        log.info("Wayback CDX returned {} eligible new candidate URLs for '{}' (maxPosts={})",
+                candidates.size(), blog.getName(), maxPosts <= 0 ? "ALL" : maxPosts);
 
-        List<RawPost> results = new ArrayList<>();
-        int maxPosts = properties.getMaxPostsPerRun();
+        Map<String, Integer> patternLimits = config != null && config.getPatternLimits() != null
+                ? config.getPatternLimits()
+                : Map.of();
+        Map<String, Integer> patternCounts = initExistingPatternCounts(existingCanonicalUrls, patternLimits);
 
-        for (int i = 0; i < candidates.size() && results.size() < maxPosts; i++) {
-            CdxCandidate candidate = candidates.get(i);
-            if (i > 0 && properties.getWaybackDelayMs() > 0) {
+        int extractedCount = 0;
+        int fetchIndex = 0;
+        for (CdxCandidate candidate : candidates) {
+            if (maxPosts > 0 && extractedCount >= maxPosts) {
+                break;
+            }
+            if (exceedsPatternLimit(candidate.canonicalUrl(), patternLimits, patternCounts)) {
+                continue;
+            }
+            if (fetchIndex > 0 && properties.getWaybackDelayMs() > 0) {
                 try {
                     Thread.sleep(properties.getWaybackDelayMs());
                 } catch (InterruptedException e) {
@@ -106,6 +136,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                     break;
                 }
             }
+            fetchIndex++;
 
             String snapshotRawUrl = "https://web.archive.org/web/" + candidate.timestamp() + "id_/" + candidate.originalUrl();
             String snapshotBrowseUrl = "https://web.archive.org/web/" + candidate.timestamp() + "/" + candidate.originalUrl();
@@ -114,14 +145,66 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 String html = httpClient.fetchUtf8(snapshotRawUrl);
                 RawPost post = extractSnapshot(blog, candidate, snapshotBrowseUrl, html);
                 if (post != null) {
-                    results.add(post);
+                    onPost.accept(post);
+                    extractedCount++;
+                    incrementPatternCounts(candidate.canonicalUrl(), patternLimits, patternCounts);
+                    if (extractedCount % 20 == 0) {
+                        log.info("Wayback backfill progress for '{}': {} posts saved",
+                                blog.getName(), extractedCount);
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Failed fetching Wayback snapshot {}: {}", snapshotRawUrl, e.getMessage());
             }
         }
 
-        return results;
+        return extractedCount;
+    }
+
+    private Map<String, Integer> initExistingPatternCounts(Set<String> existingUrls, Map<String, Integer> patternLimits) {
+        Map<String, Integer> counts = new HashMap<>();
+        if (patternLimits.isEmpty()) {
+            return counts;
+        }
+        for (String pattern : patternLimits.keySet()) {
+            String lowerPattern = pattern.toLowerCase(Locale.ROOT);
+            int count = 0;
+            for (String url : existingUrls) {
+                if (url != null && url.toLowerCase(Locale.ROOT).contains(lowerPattern)) {
+                    count++;
+                }
+            }
+            counts.put(pattern, count);
+        }
+        return counts;
+    }
+
+    private boolean exceedsPatternLimit(String url, Map<String, Integer> limits, Map<String, Integer> counts) {
+        if (limits.isEmpty()) {
+            return false;
+        }
+        String lowerUrl = url.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, Integer> entry : limits.entrySet()) {
+            if (lowerUrl.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+                int current = counts.getOrDefault(entry.getKey(), 0);
+                if (current >= entry.getValue()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void incrementPatternCounts(String url, Map<String, Integer> limits, Map<String, Integer> counts) {
+        if (limits.isEmpty()) {
+            return;
+        }
+        String lowerUrl = url.toLowerCase(Locale.ROOT);
+        for (String pattern : limits.keySet()) {
+            if (lowerUrl.contains(pattern.toLowerCase(Locale.ROOT))) {
+                counts.merge(pattern, 1, Integer::sum);
+            }
+        }
     }
 
     private List<CdxCandidate> parseAndFilterCandidates(String json,
@@ -132,19 +215,19 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
             return List.of();
         }
 
-        List<String> customExcludes = blog.getExtractionConfig() != null
-                ? blog.getExtractionConfig().getExcludeUrlPatterns()
-                : List.of();
+        ExtractionConfig config = blog.getExtractionConfig();
+        List<String> customExcludes = config != null ? config.getExcludeUrlPatterns() : List.of();
+        List<String> includePatterns = config != null ? config.getIncludeUrlPatterns() : List.of();
 
         Map<String, CdxCandidate> deduped = new LinkedHashMap<>();
         for (int i = 1; i < root.size(); i++) {
             JsonNode row = root.get(i);
-            if (!row.isArray() || row.size() < 3) {
+            if (!row.isArray() || row.size() < 2) {
                 continue;
             }
-            String timestamp = row.get(1).asText("");
-            String original = row.get(2).asText("");
-            if (!isArticleUrl(original, customExcludes)) {
+            String timestamp = row.get(0).asString("");
+            String original = row.get(1).asString("");
+            if (!isArticleUrl(original, customExcludes, includePatterns)) {
                 continue;
             }
             String canonicalUrl = UrlNormalizer.normalizeForBlog(original, blog.getBaseUrl());
@@ -160,7 +243,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         return new ArrayList<>(deduped.values());
     }
 
-    boolean isArticleUrl(String originalUrl, List<String> customExcludes) {
+    boolean isArticleUrl(String originalUrl, List<String> customExcludes, List<String> includePatterns) {
         if (originalUrl == null || originalUrl.isBlank()) {
             return false;
         }
@@ -179,7 +262,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         }
 
         String lowerPath = path.toLowerCase(Locale.ROOT);
-        if (DATE_ARCHIVE_PATH.matcher(lowerPath).matches()) {
+        if (DATE_ARCHIVE_PATH.matcher(lowerPath).matches() || lowerPath.endsWith("/amp")) {
             return false;
         }
         for (String ext : STATIC_EXTENSIONS) {
@@ -199,6 +282,23 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 }
             }
         }
+        if (includePatterns != null && !includePatterns.isEmpty()) {
+            boolean matched = false;
+            for (String inc : includePatterns) {
+                if (inc == null || inc.isBlank()) {
+                    continue;
+                }
+                String lowerInc = inc.toLowerCase(Locale.ROOT);
+                // Must match pattern AND have a slug beyond the bare section index
+                if (lowerPath.contains(lowerInc) && !lowerPath.equals(lowerInc) && !lowerPath.equals(lowerInc.replaceAll("/$", ""))) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -211,9 +311,24 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         ContentExtractor.ExtractedContent extracted =
                 contentExtractor.extractFromHtml(candidate.originalUrl(), html, config, true);
 
-        if (extracted.plainText().length() < MIN_ARTICLE_CHARS || extracted.markdown().isBlank()) {
-            log.debug("Skipping thin/non-article Wayback page {}", candidate.originalUrl());
-            return null;
+        String plainText = extracted.plainText();
+        String markdown = extracted.markdown();
+        String excerpt = extracted.excerpt();
+        int wordCount = extracted.wordCount();
+
+        if (plainText.length() < MIN_ARTICLE_CHARS) {
+            // Allow video/short pages with og:description if present
+            Element ogDesc = doc.selectFirst("meta[property=og:description], meta[name=description]");
+            String desc = ogDesc != null ? contentExtractor.cleanText(ogDesc.attr("content")) : "";
+            if (desc.length() >= MIN_ARTICLE_CHARS) {
+                plainText = desc;
+                markdown = desc;
+                excerpt = contentExtractor.buildExcerpt(desc);
+                wordCount = contentExtractor.countWords(desc);
+            } else {
+                log.debug("Skipping thin/non-article Wayback page {}", candidate.originalUrl());
+                return null;
+            }
         }
 
         String title = resolveTitle(doc, blog, extracted.title());
@@ -223,55 +338,79 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
         OffsetDateTime publishedAt = resolvePublishedAt(doc, candidate.originalUrl(), candidate.timestamp());
         List<String> tags = extractTags(doc);
+        String author = resolveAuthor(doc, blog);
 
         return new RawPost(
                 title,
                 candidate.canonicalUrl(),
                 snapshotBrowseUrl,
                 candidate.timestamp(),
-                blog.getAuthor(),
+                author,
                 null,
                 publishedAt,
-                extracted.excerpt(),
-                extracted.plainText(),
-                extracted.markdown(),
-                extracted.wordCount(),
+                excerpt,
+                plainText,
+                markdown,
+                wordCount,
                 tags
         );
     }
 
     private String resolveTitle(Document doc, Blog blog, String readabilityTitle) {
-        String siteTitle = contentExtractor.cleanText(blog.getName());
-        Element ogTitle = doc.selectFirst("meta[property=og:title]");
-        if (ogTitle != null) {
-            String candidate = contentExtractor.cleanText(ogTitle.attr("content"));
-            if (!candidate.isBlank() && !candidate.equalsIgnoreCase(siteTitle)
-                    && !candidate.equalsIgnoreCase("Əli Novruzovun bloqu")) {
-                return candidate;
-            }
-        }
-
-        for (String selector : List.of("h1.entry-title", "h1.post-title", "div.post h2", "article h1", "article h2", "h2#post-19")) {
+        for (String selector : List.of("h1.single-post-title", "h1.entry-title", "h1.post-title", "div.post h2", "article h1")) {
             Element el = doc.selectFirst(selector);
             if (el != null) {
-                String candidate = contentExtractor.cleanText(el.text());
+                String candidate = stripSiteSuffix(contentExtractor.cleanText(el.text()));
                 if (!candidate.isBlank()) {
                     return candidate;
                 }
             }
         }
 
-        if (readabilityTitle != null && !readabilityTitle.isBlank()) {
-            int pipeIdx = readabilityTitle.indexOf(" | ");
-            if (pipeIdx > 0) {
-                return contentExtractor.cleanText(readabilityTitle.substring(0, pipeIdx));
+        String siteTitle = contentExtractor.cleanText(blog.getName());
+        Element ogTitle = doc.selectFirst("meta[property=og:title]");
+        if (ogTitle != null) {
+            String candidate = stripSiteSuffix(contentExtractor.cleanText(ogTitle.attr("content")));
+            if (!candidate.isBlank() && !candidate.equalsIgnoreCase(siteTitle)
+                    && !candidate.equalsIgnoreCase("Əli Novruzovun bloqu")) {
+                return candidate;
             }
-            return contentExtractor.cleanText(readabilityTitle);
         }
 
-        String docTitle = contentExtractor.cleanText(doc.title());
-        int pipeIdx = docTitle.indexOf(" | ");
-        return pipeIdx > 0 ? contentExtractor.cleanText(docTitle.substring(0, pipeIdx)) : docTitle;
+        if (readabilityTitle != null && !readabilityTitle.isBlank()) {
+            return stripSiteSuffix(contentExtractor.cleanText(readabilityTitle));
+        }
+
+        return stripSiteSuffix(contentExtractor.cleanText(doc.title()));
+    }
+
+    private String stripSiteSuffix(String title) {
+        if (title == null) {
+            return "";
+        }
+        int pipeIdx = title.indexOf(" | ");
+        return pipeIdx > 0 ? contentExtractor.cleanText(title.substring(0, pipeIdx)) : title;
+    }
+
+    private String resolveAuthor(Document doc, Blog blog) {
+        Element metaAuthor = doc.selectFirst("meta[name=author]");
+        if (metaAuthor != null) {
+            String candidate = contentExtractor.normalizeAuthor(metaAuthor.attr("content"));
+            if (!candidate.isBlank()) {
+                return candidate;
+            }
+        }
+        for (String selector : List.of("a[rel=author]", ".meta-author a", ".entry-author a")) {
+            Element el = doc.selectFirst(selector);
+            if (el != null) {
+                String candidate = contentExtractor.normalizeAuthor(el.text());
+                if (!candidate.isBlank()) {
+                    return candidate;
+                }
+            }
+        }
+        String fallback = contentExtractor.normalizeAuthor(blog.getAuthor());
+        return fallback.isBlank() ? null : fallback;
     }
 
     private OffsetDateTime resolvePublishedAt(Document doc, String originalUrl, String waybackTimestamp) {
@@ -311,7 +450,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
     private List<String> extractTags(Document doc) {
         List<String> tags = new ArrayList<>();
-        for (Element link : doc.select("a[rel=tag]")) {
+        for (Element link : doc.select("a[rel=tag], a[rel='category tag']")) {
             String text = contentExtractor.cleanText(link.text());
             if (!text.isBlank() && !tags.contains(text)) {
                 tags.add(text);

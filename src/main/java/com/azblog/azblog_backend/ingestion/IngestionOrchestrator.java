@@ -17,9 +17,11 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Coordinates strategy-based ingestion, canonical URL deduplication, and persistence.
+ * Coordinates strategy-based ingestion, canonical URL deduplication, per-source triage policy,
+ * noteworthy candidate tagging, and incremental persistence.
  */
 @Service
 public class IngestionOrchestrator {
@@ -30,33 +32,90 @@ public class IngestionOrchestrator {
     private final PostRepository postRepository;
     private final ArchivedBodyRepository archivedBodyRepository;
     private final List<IngestionStrategy> strategies;
+    private final IngestionProperties properties;
+    private final NoteworthyEvaluator noteworthyEvaluator;
+    private final ContentExtractor contentExtractor;
 
     public IngestionOrchestrator(BlogRepository blogRepository,
                                  PostRepository postRepository,
                                  ArchivedBodyRepository archivedBodyRepository,
-                                 List<IngestionStrategy> strategies) {
+                                 List<IngestionStrategy> strategies,
+                                 IngestionProperties properties,
+                                 NoteworthyEvaluator noteworthyEvaluator,
+                                 ContentExtractor contentExtractor) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
         this.strategies = strategies;
+        this.properties = properties;
+        this.noteworthyEvaluator = noteworthyEvaluator;
+        this.contentExtractor = contentExtractor;
     }
 
     public synchronized List<IngestionResult> ingestAll() {
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<IngestionResult> results = new ArrayList<>(blogs.size());
         for (Blog blog : blogs) {
-            results.add(ingestBlogInternal(blog));
+            results.add(ingestBlogInternal(blog, properties.getMaxPostsPerRun()));
         }
         return results;
     }
 
     public synchronized IngestionResult ingestBlog(Long blogId) {
-        Blog blog = blogRepository.findById(blogId)
-                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
-        return ingestBlogInternal(blog);
+        return ingestBlog(blogId, properties.getMaxPostsPerRun());
     }
 
-    private IngestionResult ingestBlogInternal(Blog blog) {
+    /**
+     * Ingests a single blog with an optional limit override ({@code maxPosts <= 0} fetches all available posts).
+     */
+    public synchronized IngestionResult ingestBlog(Long blogId, int maxPosts) {
+        Blog blog = blogRepository.findById(blogId)
+                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
+        return ingestBlogInternal(blog, maxPosts);
+    }
+
+    /**
+     * Re-normalizes author names and re-evaluates noteworthy flags for all existing posts in the database.
+     */
+    public synchronized int refreshExistingMetadata() {
+        List<Post> posts = postRepository.findAllWithBlog();
+        int updated = 0;
+        for (Post post : posts) {
+            boolean changed = false;
+            if (post.getAuthor() != null && !post.getAuthor().isBlank()) {
+                String normalized = contentExtractor.normalizeAuthor(post.getAuthor());
+                if (!normalized.equals(post.getAuthor())) {
+                    post.setAuthor(normalized);
+                    changed = true;
+                }
+            }
+            if (post.getBlog().isRequiresTriage()) {
+                String markdown = archivedBodyRepository.findById(post.getId())
+                        .map(ArchivedBody::getBodyMarkdown)
+                        .orElse(null);
+                int wordCount = post.getWordCount() != null ? post.getWordCount() : 0;
+                NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                        post.getTitle(), markdown, post.getRawText(), wordCount, post.getTagList());
+                if (post.isFlaggedForReview() != eval.flaggedForReview()
+                        || !java.util.Objects.equals(post.getReviewReason(), eval.reason())) {
+                    post.setFlaggedForReview(eval.flaggedForReview());
+                    post.setReviewReason(eval.reason());
+                    changed = true;
+                }
+                if (post.getCurationStatus() == CurationStatus.PENDING && !eval.flaggedForReview()) {
+                    post.setCurationStatus(CurationStatus.PUBLISHED);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                postRepository.save(post);
+                updated++;
+            }
+        }
+        return updated;
+    }
+
+    private IngestionResult ingestBlogInternal(Blog blog, int maxPosts) {
         IngestionStrategy strategy = strategies.stream()
                 .filter(s -> s.supports(blog.getIngestMethod()))
                 .findFirst()
@@ -65,25 +124,24 @@ public class IngestionOrchestrator {
 
         try {
             Set<String> existingUrls = postRepository.findCanonicalUrlsByBlogId(blog.getId());
-            List<RawPost> fetched = strategy.fetch(blog, existingUrls);
+            AtomicInteger saved = new AtomicInteger();
+            AtomicInteger skipped = new AtomicInteger();
 
-            int saved = 0;
-            int skipped = 0;
-            for (RawPost raw : fetched) {
+            int fetchedCount = strategy.fetchAndConsume(blog, existingUrls, maxPosts, raw -> {
                 if (postRepository.existsByCanonicalUrl(raw.canonicalUrl())) {
-                    skipped++;
-                    continue;
+                    skipped.incrementAndGet();
+                    return;
                 }
                 persistNewPost(blog, raw);
-                saved++;
-            }
+                saved.incrementAndGet();
+            });
 
             blog.setLastCrawledAt(OffsetDateTime.now());
             blogRepository.save(blog);
 
             log.info("Ingested blog '{}': fetched={}, saved={}, skippedDuplicates={}",
-                    blog.getName(), fetched.size(), saved, skipped);
-            return new IngestionResult(blog.getId(), blog.getName(), fetched.size(), saved, skipped, null);
+                    blog.getName(), fetchedCount, saved.get(), skipped.get());
+            return new IngestionResult(blog.getId(), blog.getName(), fetchedCount, saved.get(), skipped.get(), null);
         } catch (Exception e) {
             log.error("Ingestion failed for blog '{}': {}", blog.getName(), e.getMessage(), e);
             return new IngestionResult(blog.getId(), blog.getName(), 0, 0, 0, e.getMessage());
@@ -104,7 +162,19 @@ public class IngestionOrchestrator {
         post.setRawText(raw.rawText());
         post.setWordCount(raw.wordCount());
         post.setTags(raw.tags() != null && !raw.tags().isEmpty() ? raw.tags().toArray(String[]::new) : null);
-        post.setCurationStatus(CurationStatus.PENDING);
+
+        if (!blog.isRequiresTriage()) {
+            post.setCurationStatus(CurationStatus.PUBLISHED);
+            post.setFlaggedForReview(false);
+            post.setReviewReason(null);
+        } else {
+            NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                    raw.title(), raw.bodyMarkdown(), raw.rawText(), raw.wordCount(), raw.tags());
+            post.setFlaggedForReview(eval.flaggedForReview());
+            post.setReviewReason(eval.reason());
+            // Auto-publish if NOT deemed unworthy; hold flagged posts in PENDING triage
+            post.setCurationStatus(eval.flaggedForReview() ? CurationStatus.PENDING : CurationStatus.PUBLISHED);
+        }
 
         Post savedPost = postRepository.save(post);
 

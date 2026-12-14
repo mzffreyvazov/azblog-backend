@@ -1,15 +1,20 @@
 sources:
   - name: "Baku Research Institute"
     base_url: "https://bakuresearchinstitute.org/"
-    feed_url: "https://bakuresearchinstitute.org/rss"
-    ingest_method: RSS
+    feed_url: "https://bakuresearchinstitute.org/wp-json/wp/v2/posts"
+    ingest_method: WORDPRESS_API
     hosting_mode: EXTERNAL_LINK
+    requires_triage: false
+    extraction_config:
+      exclude_url_patterns:
+        - "/en/"
 
   - name: "Əli Novruzov"
     author: "Əli Novruzov"
     base_url: "http://alinovruzov.com/"
     ingest_method: WAYBACK_CDX
     hosting_mode: ARCHIVED_MIRROR
+    requires_triage: true
     extraction_config:
       exclude_url_patterns:
         - "/tag/"
@@ -21,3 +26,27 @@ sources:
         - "/comments/"
         - "/xmlrpc"
         - "/osd.xml"
+        - "/amp/"
+
+  - name: "Rasional"
+    base_url: "https://rasional.org/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    requires_triage: true
+    extraction_config:
+      wayback_to: "20220301"
+      include_url_patterns:
+        - "/columns/"
+        - "/translations/"
+        - "/videos/"
+      pattern_limits:
+        "/videos/": 3
+      exclude_url_patterns:
+        - "/tag/"
+        - "/category/"
+        - "/page/"
+        - "/feed/"
+        - "/wp-"
+        - "/author/"
+        - "/comments/"
+        - "/amp/"

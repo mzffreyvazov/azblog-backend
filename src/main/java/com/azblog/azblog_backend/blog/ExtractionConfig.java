@@ -1,7 +1,9 @@
 package com.azblog.azblog_backend.blog;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Per-blog extraction and URL filtering settings stored as JSONB on {@link Blog}.
@@ -9,6 +11,9 @@ import java.util.List;
 public class ExtractionConfig {
 
     private List<String> excludeUrlPatterns = new ArrayList<>();
+    private List<String> includeUrlPatterns = new ArrayList<>();
+    private Map<String, Integer> patternLimits = new LinkedHashMap<>();
+    private String waybackTo;
     private String contentSelector;
     private String dateSelector;
 
@@ -27,6 +32,30 @@ public class ExtractionConfig {
 
     public void setExcludeUrlPatterns(List<String> excludeUrlPatterns) {
         this.excludeUrlPatterns = excludeUrlPatterns != null ? new ArrayList<>(excludeUrlPatterns) : new ArrayList<>();
+    }
+
+    public List<String> getIncludeUrlPatterns() {
+        return includeUrlPatterns;
+    }
+
+    public void setIncludeUrlPatterns(List<String> includeUrlPatterns) {
+        this.includeUrlPatterns = includeUrlPatterns != null ? new ArrayList<>(includeUrlPatterns) : new ArrayList<>();
+    }
+
+    public Map<String, Integer> getPatternLimits() {
+        return patternLimits;
+    }
+
+    public void setPatternLimits(Map<String, Integer> patternLimits) {
+        this.patternLimits = patternLimits != null ? new LinkedHashMap<>(patternLimits) : new LinkedHashMap<>();
+    }
+
+    public String getWaybackTo() {
+        return waybackTo;
+    }
+
+    public void setWaybackTo(String waybackTo) {
+        this.waybackTo = waybackTo;
     }
 
     public String getContentSelector() {

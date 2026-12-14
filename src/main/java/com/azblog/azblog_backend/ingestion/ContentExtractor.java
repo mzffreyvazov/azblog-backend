@@ -25,6 +25,7 @@ public class ContentExtractor {
     private static final Pattern YOAST_BOILERPLATE = Pattern.compile(
             "The post .* appeared first on .*", Pattern.CASE_INSENSITIVE);
     private static final Pattern MULTI_NEWLINES = Pattern.compile("\\n{3,}");
+    private static final Pattern AZ_DIACRITIC = Pattern.compile("[əğşçöüıƏĞŞÇÖÜİ]");
     private static final List<String> FALLBACK_SELECTORS = List.of(
             "article",
             "div.post div.main",
@@ -203,6 +204,71 @@ public class ContentExtractor {
                 .trim();
     }
 
+    /**
+     * Collapses bilingual duplicated author names (e.g. "Shalala Mammadova Şəlalə Məmmədova"
+     * or "BRI Economic Team BAİ İqtisadi Qrupu") to the native Azerbaijani version.
+     */
+    public String normalizeAuthor(String rawAuthor) {
+        String cleaned = cleanText(rawAuthor);
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        String[] tokens = cleaned.split("\\s+");
+        if (tokens.length >= 2 && tokens.length % 2 == 0) {
+            int half = tokens.length / 2;
+            String firstHalf = joinTokens(tokens, 0, half);
+            String secondHalf = joinTokens(tokens, half, tokens.length);
+
+            if (firstHalf.equalsIgnoreCase(secondHalf)) {
+                return secondHalf;
+            }
+            boolean firstHasAz = AZ_DIACRITIC.matcher(firstHalf).find();
+            boolean secondHasAz = AZ_DIACRITIC.matcher(secondHalf).find();
+            if (!firstHasAz && secondHasAz && initialsMatch(firstHalf, secondHalf)) {
+                return secondHalf;
+            }
+            if (firstHasAz && !secondHasAz && initialsMatch(firstHalf, secondHalf)) {
+                return firstHalf;
+            }
+        }
+        int baiIdx = cleaned.indexOf(" BAİ ");
+        if (baiIdx > 0 && cleaned.startsWith("BRI ")) {
+            return cleaned.substring(baiIdx + 1).trim();
+        }
+        return cleaned;
+    }
+
+    private String joinTokens(String[] tokens, int from, int to) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < to; i++) {
+            if (i > from) {
+                sb.append(' ');
+            }
+            sb.append(tokens[i]);
+        }
+        return sb.toString();
+    }
+
+    private boolean initialsMatch(String a, String b) {
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        return foldInitial(a.charAt(0)) == foldInitial(b.charAt(0));
+    }
+
+    private char foldInitial(char c) {
+        return switch (Character.toLowerCase(c)) {
+            case 'ə' -> 'e';
+            case 'ğ' -> 'g';
+            case 'ş' -> 's';
+            case 'ç' -> 'c';
+            case 'ö' -> 'o';
+            case 'ü' -> 'u';
+            case 'ı', 'İ', 'i' -> 'i';
+            default -> Character.toLowerCase(c);
+        };
+    }
+
     public int countWords(String plainText) {
         if (plainText == null || plainText.isBlank()) {
             return 0;
@@ -214,7 +280,8 @@ public class ContentExtractor {
         doc.select(
                 "script, style, noscript, iframe, svg, form, nav, footer, aside, " +
                 "#wm-ipp-base, #wm-ipp, #donato, .wpadvert, #jp-post-flair, .sharedaddy, " +
-                ".robots-nocontent, #comments, .comments, ol.commentlist, #respond, .post-likes-widget"
+                ".robots-nocontent, #comments, .comments, ol.commentlist, #respond, .post-likes-widget, " +
+                ".m-a-box-container, .molongui-authorship-box, .oceanwp-social-share, .entry-share, .related-posts"
         ).remove();
         if (stripImages) {
             doc.select("img, picture").remove();
