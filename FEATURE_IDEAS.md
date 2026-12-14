@@ -96,3 +96,41 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ### Implementation Sketch
 - During ingestion (or a dedicated admin command), scan each blog's `/about`, `/contact`, `/elaqe`, sidebar links, and author bio blocks for `mailto:` and social profile URLs, storing them in an admin-only `author_outreach` / `authors.private_contact_info` store with outreach status (`NOT_CONTACTED`, `CONTACTED`, `APPROVED`, `OPT_OUT`).
+
+---
+
+## 7. Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue — ⏳ Planned (Sprint 3)
+
+### Idea
+- **Preserve blogosphere interconnectedness:** Many Azerbaijani blog posts link directly to earlier posts on the same blog or to essays on other blogs in our archive. On `azblog`, those links currently point to original (often defunct) external URLs instead of keeping the reader inside the archive.
+- **Prevent broken outbound links (link rot):** Older posts frequently contain many outbound links to external articles and sites that have since gone down — for example, `/posts/177` (*"Yayı olmayan il"* by Əli Novruzov) links to `https://azlogos.eu/yayi-olmayan-il/`. Clicking dead links degrades the reading experience and breaks historical references.
+- **Resolution priority for every `<a href>` inside mirrored posts:**
+  1. **Internal `azblog` match (highest priority):** If the target URL matches an ingested post in `posts` (via normalized `canonical_url` / `UrlNormalizer.dedupKey`, stripping Wayback prefixes like `https://web.archive.org/web/{ts}/...` first), rewrite the link to our internal route `/posts/{id}` (same-tab navigation, no `target="_blank"`) when that post is locally mirrored — preserving the living web of cross-references across our archive.
+  2. **Live external URL:** If the link is external and still healthy (`HTTP 2xx/3xx` to a live non-parked page), keep the original URL opening in a new tab.
+  3. **Dead external URL -> Wayback Machine rescue:** If the external URL is down (DNS failure, timeout, `404`/`410`/`5xx`, or known defunct domain), reconstruct it using a Wayback Machine snapshot closest to the post's `published_at` date (`https://web.archive.org/web/{timestamp}/{original_url}` via Wayback CDX/Availability API, or `https://web.archive.org/web/{yyyyMMdd}/{original_url}` fallback) and show a subtle archival indicator/title (e.g., *"Arxiv nüsxəsi (Wayback Machine)"*) while keeping the original URL visible in metadata/tooltip.
+
+### Implementation Sketch
+- **Database (`post_links` table, Flyway migration):**
+  - `id`, `source_post_id BIGINT REFERENCES posts(id) ON DELETE CASCADE`, `original_url TEXT NOT NULL`, `normalized_url TEXT NOT NULL`, `target_post_id BIGINT REFERENCES posts(id) ON DELETE SET NULL`, `link_status TEXT` (`INTERNAL`, `LIVE`, `WAYBACK_RESCUED`, `DEAD_UNARCHIVED`, `UNCHECKED`), `http_status INT`, `wayback_url TEXT`, `checked_at TIMESTAMPTZ`.
+  - Keep stored `archived_bodies.body_markdown` untouched as archival provenance; apply link rewrites dynamically in `MarkdownRendererService` (using the pre-resolved `post_links` map for the post) so re-ingesting new blogs automatically upgrades previously external links into internal `/posts/{id}` links without rewriting Markdown.
+- **Internal Cross-Link Resolver (fast, offline, idempotent):**
+  - Unwrap any existing `web.archive.org/web/{ts}/` prefix from `<a href>`, normalize via `UrlNormalizer.dedupKey(...)` (handling `http`/`https`, `www.`, `.blogspot.<ccTLD>`, trailing slashes, and `#fragment` anchors), and match against `posts.canonical_url` (and `blogs.base_url` -> `/?source={slug}` for blog-homepage links).
+  - Run automatically on ingest, on startup/backfill, and whenever new sources are onboarded.
+  - Bonus enabled by `post_links.target_post_id`: lightweight **"Bu yazıya istinad edənlər" (Backlinks / Cited by)** list on `/posts/{id}` to surface conversations across blogs.
+- **Async Dead-Link Checker & Wayback Rescue Job (Admin-triggered / scheduled):**
+  - Deduplicate unique external `normalized_url`s across `post_links`, probe them politely with bounded concurrency (`HEAD` with `GET` fallback + short timeout), and for failed URLs query Wayback CDX/Availability API (reusing `WaybackUrlResolver` patterns) for the nearest `200` capture around `source_post.published_at`.
+  - Cache check results per normalized URL (with periodic re-check TTL, e.g., 30–90 days) so a dead domain is only queried once across all posts.
+  - Expose an admin button/endpoint (`POST /admin/links/resolve` and `POST /admin/links/check-external`) in `/admin/triage` to re-run cross-link matching and Wayback dead-link rescue on demand.
+
+---
+
+## 8. Mobile-First Reading & Discovery Experience — ⏳ Planned (Sprint 3)
+
+### Idea
+- Most Azerbaijani readers will discover and open `azblog` links from Telegram, Facebook, and X on their phones, so the public catalog and archival reader must feel like a polished mobile reading app rather than a shrunk desktop layout.
+
+### Implementation Sketch
+- **Responsive navigation & search:** Compact sticky/collapsible mobile header with accessible menu toggle and full-width search bar on small viewports (`< 768px`).
+- **Editorial reader (`/posts/{id}`):** Comfortable mobile line length, font size (`17px`–`18px`), generous line-height, full-bleed/edge-aligned responsive images, horizontal scroll wrappers for wide Markdown tables/code blocks (preventing page-level horizontal overflow), and compact provenance banners.
+- **Feed & discovery (`/`, `/authors`, `/authors/{slug}`):** Single-column post cards on narrow screens, touch-friendly (`>= 44px`) tap targets, horizontally scrollable topic/source filter pills, and clean mobile pagination controls.
+- **Admin triage (`/admin/triage`):** Stacked card actions so quick curation on a phone is also usable.

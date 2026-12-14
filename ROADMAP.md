@@ -102,13 +102,20 @@
 2. **Author Contact & Multi-Author Roster Discovery:**
    - Add an admin utility/scanner to extract `mailto:` and social links from each blog's About/Contact/sidebar pages into `authors.private_contact_info` (admin-only, never exposed publicly).
    - Export separate author rosters for multi-author sites (`journaleast.wordpress.com`, `mediamazar.com`, `parketinq.com`) and check ownership of `kritikaparat.wordpress.com`.
-3. **Security & Production Deployment Hardening:**
+3. **Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue (see `FEATURE_IDEAS.md` §7):**
+   - Add a `post_links` table and render-time link rewriting in `MarkdownRendererService` (preserving original Markdown as provenance).
+   - **Internal interconnectedness:** Resolve `<a href>` targets (including unwrapped Wayback URLs) against ingested `posts.canonical_url` via `UrlNormalizer.dedupKey` and route matching links directly to internal `/posts/{id}` pages (same tab) and blog homepages to `/?source={slug}`, enabling optional cross-post backlinks.
+   - **Dead-link Wayback rescue:** Add an admin-triggered/background external link checker that probes outbound URLs (e.g., dead links like `https://azlogos.eu/yayi-olmayan-il/` in `/posts/177`) and rewrites broken links to their nearest Wayback Machine snapshot (`https://web.archive.org/web/{timestamp}/{url}`) with a subtle archival indicator.
+4. **Mobile UX, Security & Production Deployment Hardening:**
+   - **Mobile-first responsive polish:** Optimize header/navigation (collapsible mobile menu + search bar), topic/source filter chips (horizontal scroll/wrap), feed cards, author profiles, reader typography/images, pagination, and `/admin/triage` touch targets for comfortable reading and curation on phones (`360px`–`430px` viewports).
    - Protect `/admin/**` with Spring Security form login / HTTP Basic (credentials via env vars `ADMIN_USER` / `ADMIN_PASSWORD`), keeping `/`, `/posts/**`, `/authors/**`, `/media/**`, and `/css/**` public.
    - Add production `Dockerfile` (multi-stage Maven build + JRE 21 slim) and `compose.prod.yaml` (app + `pgvector/pg17` + Caddy for automatic TLS/HTTPS + persistent volume or Cloudflare R2 for `/media`).
    - Add custom 404/error editorial pages, Open Graph meta tags for clean link sharing, and basic database backup script.
 
 **Definition of Done (Sprint 3):**
 - 15+ blogs ingested, curated, and browsable with images, topics, author profiles, and pagination.
+- Links between ingested posts route internally to `/posts/{id}`, and broken outbound links on archived posts automatically fall back to Wayback Machine snapshots where available.
+- All public views (`/`, `/posts/{id}`, `/authors`, `/authors/{slug}`) render cleanly and are comfortable to read and navigate on mobile viewports without horizontal overflow.
 - `/admin/**` requires authentication; app builds into a Docker image and deploys cleanly behind HTTPS.
 
 ---
@@ -131,4 +138,4 @@
 
 Copy and paste a prompt like this to start **Sprint 3** cleanly:
 
-> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 and Sprint 2 are complete; let's implement **Sprint 3** step by step (onboard ~12 more sources from `SOURCES_BACKLOG.md` to reach 15+ blogs, build the admin-only author contact/multi-author roster discovery scanner, and harden Spring Security + Docker/HTTPS production deployment)."*
+> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 and Sprint 2 are complete; let's implement **Sprint 3** step by step (onboard ~12 more sources from `SOURCES_BACKLOG.md` to reach 15+ blogs, build the admin-only author contact/multi-author roster discovery scanner, implement internal cross-post link rewriting + dead-link Wayback rescue, and harden Spring Security + Docker/HTTPS production deployment)."*
