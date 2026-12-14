@@ -1,0 +1,98 @@
+# `azblog` Feature Ideas & Future Architecture Notes
+
+A living roadmap for product ideas, editorial policies, and technical design decisions beyond Phase 1.
+
+---
+
+## 1. Date-Based Hybrid Hosting Policy (Pre-2015 Local Mirror vs. Post-2015 Redirect)
+
+### Idea
+- Many Azerbaijani blogs are technically still "live" (accessible at their original Blogspot/WordPress URLs), but have been dormant for a decade and risk vanishing at any time.
+- **Rule:**
+  - Posts published **before a configurable cutoff date** (e.g., `2015-01-01`) are hosted locally on `azblog` as clean readable Markdown mirrors (`ARCHIVED_MIRROR` rendering) with clear attribution and a link to the original/Wayback URL.
+  - Posts published **on or after `2015-01-01`** on active/live blogs redirect out (`EXTERNAL_LINK`) to respect active creators' traffic.
+  - Defunct/Wayback-only blogs remain locally mirrored regardless of publication date.
+
+### Implementation Sketch
+- Add a global default (`azblog.hosting.mirror-before-year: 2015`) plus optional per-blog override (`mirror_before_date` on `blogs`) in `sources.yaml`.
+- Store `archived_bodies.body_markdown` for all pre-cutoff posts during ingestion (even when ingested via live RSS/Atom/WP API).
+- Compute effective render mode per post (`effectiveHostingMode(post)`): render locally at `/posts/{id}` if `blog.hostingMode == ARCHIVED_MIRROR` OR (`post.publishedAt < cutoff` AND `archivedBody != null`); otherwise open `canonicalUrl` externally.
+- Track a separate `activity_status` on `blogs` (`ACTIVE`, `DORMANT_LIVE`, `ARCHIVED_ONLY`) so "accessible URL" is clearly distinguished from "actively publishing".
+
+---
+
+## 2. Image Recovery & Long-Term Preservation
+
+### Idea
+- Images add essential visual context, atmosphere, and historical value (especially for photo blogs like `ahmedphoto.wordpress.com` and older essays).
+- Relying on hotlinking old Blogger/WordPress/Wayback image URLs leads to broken images over time.
+
+### Implementation Sketch
+- **Extraction:**
+  - Keep meaningful content `<img>` tags (plus `<figcaption>` / `.wp-caption-text`) during HTML-to-Markdown conversion while filtering out tracking pixels (`stats.wordpress.com`, `botd.gif`), favicons, and `gravatar.com/blavatar`.
+  - For Wayback Machine snapshots, resolve relative/dead image `src` attributes to raw Wayback asset URLs (`https://web.archive.org/web/{timestamp}im_/{original_img_url}`).
+- **Preservation / Hosting:**
+  - Create a `media_assets` table (`id`, `post_id`, `original_url`, `wayback_url`, `storage_key`, `content_type`, `sha256`, `width`, `height`, `status`).
+  - Download images asynchronously with content-hash deduplication into durable storage (local disk volume in dev, S3 / Cloudflare R2 in production) and serve via `/media/{sha256}.{ext}` (rewriting image URLs in stored Markdown or at render time).
+  - Graceful fallback: if an archival image returns 404 even on Wayback, omit it cleanly rather than rendering a broken image icon.
+
+---
+
+## 3. Combined Live + Wayback Ingestion (Historical Completeness & Diffing)
+
+### Idea
+- Manual inspection showed that some "live" blogs (e.g., `ilkinhajiyev.blogspot.com`) have **fewer** posts live today than existed in 2010–2012 Wayback snapshots (due to deleted posts, privacy toggles, or platform edits).
+- Some domains were also hijacked/repurposed later (`mushvigmammadov.blogspot.com`, `monoloq.com`, `podkast.az`).
+
+### Implementation Sketch
+- Allow a `Blog` to configure a **secondary archival strategy** (e.g., `archive_fallback: true` / `wayback_backfill: true` alongside its primary `RSS` / `WORDPRESS_API` / `BLOGGER_ATOM` strategy).
+- **Merge & Deduplication:**
+  - Primary match: normalized `canonical_url` (handling `http`/`https`, `www.`, Blogger country-TLD redirects like `.blogspot.az` vs `.blogspot.com`, and trailing slashes).
+  - Secondary match: same `blog_id` + normalized title + publish date (catches posts whose slug changed).
+  - Keep live version as primary when identical; recover archive-only posts automatically with `wayback_url` provenance.
+  - Optional future enhancement: store a `content_hash` / diff flag (`archive_differs_from_live`) when a post's archived text materially differs from the live version.
+- **Additional Live Strategies Needed for the Backlog:**
+  - `BloggerAtomIngestionStrategy` (`/feeds/posts/default?alt=json&max-results=150&start-index=1`) — Blogger natively exposes full historical posts via Atom/JSON feeds!
+  - `LiveJournalStrategy` (Atom/RSS + archive pages for `ilgarmammadov.livejournal.com`).
+  - WordPress.com public REST API (`https://public-api.wordpress.com/rest/v1.1/sites/{host}/posts/?number=100`) — works cleanly for `*.wordpress.com` blogs even when `/wp-json` isn't directly exposed!
+
+---
+
+## 4. Coherent Cross-Site Tagging & Search System
+
+### Idea
+- Raw tags across 75 blogs are inconsistent (mixed Azerbaijani/English/ASCII spelling, noisy one-off tags, or zero tags on older Blogger posts).
+- Readers need coherent topic browsing and accurate Azerbaijani search across all sources.
+
+### Implementation Sketch
+- **Two-Layer Tagging:**
+  1. Keep `raw_tags` as originally scraped for provenance.
+  2. Introduce a controlled canonical taxonomy (`topics` table, e.g., `Siyasət`, `Tarix`, `Ədəbiyyat`, `İqtisadiyyat`, `Cəmiyyət`, `Mədəniyyət`, `Kino & Musiqi`, `Fəlsəfə`, `Təhsil`, `Media`, `Fərdi esse`, `Fotoqrafiya`) mapped via a `post_topics` join table.
+  3. Populate canonical topics automatically via keyword/tag mapping rules + Phase 2 LLM/zero-shot classification (`bge-m3` cosine similarity against topic descriptions or local LLM tagging), editable in `/admin/triage`.
+- **Hybrid Search (Phase 2):**
+  - Combine `pgvector` semantic search (`bge-m3` embeddings handling Azerbaijani agglutinative suffixes) with PostgreSQL Full-Text / trigram (`pg_trgm`) + `ILIKE` keyword search and topic/author/date facets.
+
+---
+
+## 5. Unified Author Profiles (`/authors/{slug}`)
+
+### Idea
+- Many authors wrote across multiple blogs and publications (e.g., Elçin İmanov on `yaram-az.blogspot.com` + `doktormann.wordpress.com`; Natiq Ədilov on `natig-adilov.blogspot.com` + `natiqadilov.com`; İlkin Hüseynli on `Rasional` + `BRI`).
+- Readers should be able to click any author's name and see all of their writings across every platform in one clean editorial profile.
+
+### Implementation Sketch
+- Introduce an `authors` table:
+  - `id`, `display_name`, `slug`, `aliases TEXT[]` (maps spelling/bilingual variants to one canonical author), `bio TEXT`, `avatar_url TEXT`, `external_links JSONB` (e.g., Facebook like Əhməd Muxtar's `https://www.facebook.com/profile.php?id=100063503772932`, Twitter/X, YouTube, personal sites), `private_contact_info JSONB` (admin-only outreach details — never exposed publicly).
+- Add nullable `author_id BIGINT REFERENCES authors(id)` on `posts` (and/or `post_authors` for co-authored essays) and `default_author_id` on `blogs`.
+- Public route `GET /authors/{slug}`: displays bio, curated social/profile links, source badges, and the author's combined timeline of posts across all blogs.
+
+---
+
+## 6. Author Contact Discovery & Outreach Tracker (Admin-Only)
+
+### Idea
+- After ingesting blogs, collect publicly available contact info (email, Facebook, X/Twitter, LinkedIn, Telegram, About pages) so the curator can reach out to authors, inform them about `azblog`, verify attribution/bio details, and honor any preferences or opt-outs.
+- Also extract complete author rosters from multi-author sites (`journaleast.wordpress.com`, `mediamazar.com`, `parketinq.com`) and identify anonymous/unknown blog owners (e.g., `kritikaparat.wordpress.com`) to discover additional blogs and channels.
+
+### Implementation Sketch
+- During ingestion (or a dedicated admin command), scan each blog's `/about`, `/contact`, `/elaqe`, sidebar links, and author bio blocks for `mailto:` and social profile URLs, storing them in an admin-only `author_outreach` / `authors.private_contact_info` store with outreach status (`NOT_CONTACTED`, `CONTACTED`, `APPROVED`, `OPT_OUT`).
