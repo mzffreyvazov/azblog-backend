@@ -231,7 +231,7 @@ Model ingestion using the **Strategy Pattern** so adding new source types later 
 
 * [ ] At least 1 live `/rss` blog and 1 Wayback-only blog are successfully ingested into PostgreSQL via `sources.yaml` *(currently 5 blogs live across `WORDPRESS_API`, `WAYBACK_CDX`, `BLOGGER_ATOM`, and `WORDPRESS_COM_API`; raw RSS blog TBD)*.
 * [x] Posts can be reviewed and approved/rejected via `/admin/triage`.
-* [ ] Azerbaijani search queries return semantically relevant posts even when exact word suffixes differ *(keyword search implemented; `pgvector` semantic search is Sprint 4 / Phase 2)*.
+* [ ] Azerbaijani search queries return semantically relevant posts even when exact word suffixes differ *(upgraded PostgreSQL `pg_trgm` + `az_normalize` + weighted `tsvector` keyword search implemented in Sprint 2; `pgvector` semantic search is Sprint 4 / Phase 2)*.
 * [ ] Clicking 2–3 posts updates `localStorage` and dynamically changes the "For You" recommendations without signing up *(Sprint 4 / Phase 2)*.
 * [x] Live blog links open externally; Wayback blog links render cleanly as local Markdown with attribution.
 * [ ] Submitting an email in the newsletter form persists to the `subscribers` table *(Sprint 4 / Phase 2)*.

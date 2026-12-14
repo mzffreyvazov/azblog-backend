@@ -1,14 +1,20 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.author.AuthorRepository;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.topic.Topic;
+import com.azblog.azblog_backend.topic.TopicService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,6 +27,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class PostService {
 
+    public static final int DEFAULT_PAGE_SIZE = 24;
+
     private static final List<CurationStatus> PUBLIC_STATUSES =
             List.of(CurationStatus.PUBLISHED, CurationStatus.FEATURED);
 
@@ -31,15 +39,24 @@ public class PostService {
     private final BlogRepository blogRepository;
     private final ArchivedBodyRepository archivedBodyRepository;
     private final MarkdownRendererService markdownRendererService;
+    private final FeedQueryRepository feedQueryRepository;
+    private final AuthorRepository authorRepository;
+    private final TopicService topicService;
 
     public PostService(PostRepository postRepository,
                        BlogRepository blogRepository,
                        ArchivedBodyRepository archivedBodyRepository,
-                       MarkdownRendererService markdownRendererService) {
+                       MarkdownRendererService markdownRendererService,
+                       FeedQueryRepository feedQueryRepository,
+                       AuthorRepository authorRepository,
+                       TopicService topicService) {
         this.postRepository = postRepository;
         this.blogRepository = blogRepository;
         this.archivedBodyRepository = archivedBodyRepository;
         this.markdownRendererService = markdownRendererService;
+        this.feedQueryRepository = feedQueryRepository;
+        this.authorRepository = authorRepository;
+        this.topicService = topicService;
     }
 
     public List<Post> getPublicFeed(HostingMode modeFilter, String sourceSlug, String query) {
@@ -47,60 +64,175 @@ public class PostService {
     }
 
     public List<Post> getPublicFeed(HostingMode modeFilter, String sourceSlug, String authorFilter, String query) {
-        List<Post> posts;
-        if (query != null && !query.isBlank()) {
-            String pattern = "%" + query.trim() + "%";
-            List<Long> orderedIds = postRepository.searchPublicPostIds(PUBLIC_STATUS_NAMES, pattern);
-            if (orderedIds.isEmpty()) {
-                return List.of();
-            }
-            Map<Long, Post> byId = postRepository.findAllByIdInWithBlog(orderedIds).stream()
-                    .collect(Collectors.toMap(Post::getId, Function.identity()));
-            posts = orderedIds.stream()
-                    .map(byId::get)
-                    .filter(Objects::nonNull)
-                    .toList();
-        } else {
-            posts = postRepository.findPublicPosts(PUBLIC_STATUSES);
+        FeedFilter filter = new FeedFilter(modeFilter, sourceSlug, null, authorFilter, query);
+        return getPublicFeedPage(filter, 1, 10_000).posts();
+    }
+
+    public FeedPage getPublicFeedPage(FeedFilter filter, int page) {
+        return getPublicFeedPage(filter, page, DEFAULT_PAGE_SIZE);
+    }
+
+    public FeedPage getPublicFeedPage(FeedFilter filter, int page, int pageSize) {
+        int safeSize = Math.max(1, pageSize);
+        FeedQueryRepository.PageIdResult idPage = feedQueryRepository.findPublicFeedPage(filter, page, safeSize);
+        List<Long> orderedIds = idPage.postIds();
+        if (orderedIds.isEmpty()) {
+            return new FeedPage(
+                    List.of(),
+                    idPage.totalCount(),
+                    idPage.page(),
+                    safeSize,
+                    idPage.totalPages(),
+                    FeedPage.buildPageNumbers(idPage.page(), idPage.totalPages())
+            );
         }
 
-        if (!posts.isEmpty()) {
-            List<Long> ids = posts.stream().map(Post::getId).toList();
-            Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
-            for (Post post : posts) {
-                post.setEffectiveHostingMode(resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
-            }
-        }
-
-        String cleanAuthor = authorFilter != null && !authorFilter.isBlank() ? authorFilter.trim() : null;
-        return posts.stream()
-                .filter(p -> modeFilter == null || p.getEffectiveHostingMode() == modeFilter)
-                .filter(p -> sourceSlug == null || sourceSlug.isBlank() || sourceSlug.equalsIgnoreCase(p.getBlog().getSlug()))
-                .filter(p -> cleanAuthor == null || cleanAuthor.equalsIgnoreCase(p.getDisplayAuthor().trim()))
+        Map<Long, Post> byId = postRepository.findAllByIdInWithBlog(orderedIds).stream()
+                .collect(Collectors.toMap(Post::getId, Function.identity()));
+        List<Post> posts = orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
                 .toList();
+
+        hydratePostCollections(posts);
+
+        return new FeedPage(
+                posts,
+                idPage.totalCount(),
+                idPage.page(),
+                safeSize,
+                idPage.totalPages(),
+                FeedPage.buildPageNumbers(idPage.page(), idPage.totalPages())
+        );
+    }
+
+    private void hydratePostCollections(List<Post> posts) {
+        if (posts.isEmpty()) {
+            return;
+        }
+        List<Long> ids = posts.stream().map(Post::getId).toList();
+        Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
+        Map<Long, List<Topic>> topicsByPostId = topicService.getTopicsByPostIds(ids);
+        for (Post post : posts) {
+            post.setEffectiveHostingMode(resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
+            post.setCanonicalTopics(topicsByPostId.getOrDefault(post.getId(), List.of()));
+        }
     }
 
     public List<PublicAuthorSummary> getPublicAuthors() {
-        List<Object[]> countRows = postRepository.findDistinctPublicAuthorsWithCounts(PUBLIC_STATUSES);
-        Map<String, Set<String>> sourcesByAuthor = new HashMap<>();
-        for (Object[] pair : postRepository.findPublicAuthorSourcePairs(PUBLIC_STATUSES)) {
+        List<Object[]> countRows = authorRepository.findPublicAuthorIdsWithCounts(PUBLIC_STATUS_NAMES);
+        if (countRows.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> authorIds = new ArrayList<>(countRows.size());
+        Map<Long, Long> countsById = new LinkedHashMap<>();
+        for (Object[] row : countRows) {
+            if (row[0] != null && row[1] != null) {
+                long authorId = ((Number) row[0]).longValue();
+                long count = ((Number) row[1]).longValue();
+                authorIds.add(authorId);
+                countsById.put(authorId, count);
+            }
+        }
+
+        Map<Long, Author> authorsById = authorRepository.findAllById(authorIds).stream()
+                .collect(Collectors.toMap(Author::getId, Function.identity()));
+
+        Map<Long, List<String>> sourcesByAuthorId = new HashMap<>();
+        for (Object[] pair : authorRepository.findPublicAuthorBlogPairs(PUBLIC_STATUS_NAMES)) {
             if (pair[0] != null && pair[1] != null) {
-                sourcesByAuthor.computeIfAbsent(pair[0].toString(), k -> new LinkedHashSet<>())
+                long authorId = ((Number) pair[0]).longValue();
+                sourcesByAuthorId.computeIfAbsent(authorId, k -> new ArrayList<>())
                         .add(pair[1].toString());
             }
         }
 
-        List<PublicAuthorSummary> authors = new ArrayList<>(countRows.size());
-        for (Object[] row : countRows) {
-            if (row[0] == null) {
+        List<PublicAuthorSummary> result = new ArrayList<>(authorIds.size());
+        for (Long authorId : authorIds) {
+            Author author = authorsById.get(authorId);
+            if (author == null) {
                 continue;
             }
-            String name = row[0].toString();
-            long count = ((Number) row[1]).longValue();
-            List<String> sources = List.copyOf(sourcesByAuthor.getOrDefault(name, Set.of()));
-            authors.add(new PublicAuthorSummary(name, count, sources));
+            result.add(new PublicAuthorSummary(
+                    author.getId(),
+                    author.getSlug(),
+                    author.getDisplayName(),
+                    List.copyOf(author.getAliasList()),
+                    countsById.getOrDefault(authorId, 0L),
+                    List.copyOf(sourcesByAuthorId.getOrDefault(authorId, List.of()))
+            ));
         }
-        return authors;
+        return result;
+    }
+
+    public Optional<AuthorProfileView> getAuthorProfile(String slug, String topicSlug, int page) {
+        if (slug == null || slug.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<Author> authorOpt = authorRepository.findBySlug(slug.trim());
+        if (authorOpt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        Author author = authorOpt.get();
+        List<Object[]> statsRows = postRepository.findPublicStatsForAuthor(author.getId(), PUBLIC_STATUSES);
+        long totalPostCount = 0L;
+        Integer earliestYear = null;
+        Integer latestYear = null;
+        if (!statsRows.isEmpty()) {
+            Object[] stats = statsRows.get(0);
+            if (stats[2] != null) {
+                totalPostCount = ((Number) stats[2]).longValue();
+            }
+            if (stats[0] instanceof OffsetDateTime minDt) {
+                earliestYear = minDt.withOffsetSameInstant(ZoneOffset.UTC).getYear();
+            }
+            if (stats[1] instanceof OffsetDateTime maxDt) {
+                latestYear = maxDt.withOffsetSameInstant(ZoneOffset.UTC).getYear();
+            }
+        }
+
+        List<Object[]> sourceCountRows = postRepository.findPublicSourceCountsForAuthor(author.getId(), PUBLIC_STATUSES);
+        List<Long> blogIds = sourceCountRows.stream()
+                .map(r -> ((Number) r[0]).longValue())
+                .toList();
+        Map<Long, Blog> blogsById = blogIds.isEmpty()
+                ? Map.of()
+                : blogRepository.findAllById(blogIds).stream()
+                .collect(Collectors.toMap(Blog::getId, Function.identity()));
+
+        List<PublicSourceSummary> sources = new ArrayList<>(sourceCountRows.size());
+        for (Object[] row : sourceCountRows) {
+            long blogId = ((Number) row[0]).longValue();
+            long count = ((Number) row[1]).longValue();
+            Blog blog = blogsById.get(blogId);
+            if (blog != null) {
+                sources.add(new PublicSourceSummary(blog, count));
+            }
+        }
+
+        List<TopicService.TopicSummary> topics = topicService.getPublicTopicSummariesForAuthor(author.getId());
+        FeedPage feedPage = getPublicFeedPage(
+                new FeedFilter(null, null, topicSlug, author.getSlug(), null),
+                page,
+                DEFAULT_PAGE_SIZE
+        );
+
+        return Optional.of(new AuthorProfileView(
+                author.getId(),
+                author.getDisplayName(),
+                author.getSlug(),
+                author.getBio(),
+                author.getAvatarUrl(),
+                author.getPublicExternalLinks(),
+                List.copyOf(sources),
+                topics,
+                totalPostCount,
+                earliestYear,
+                latestYear,
+                feedPage
+        ));
     }
 
     public List<PublicSourceSummary> getPublicSources() {
@@ -120,6 +252,7 @@ public class PostService {
             ArchivedBody body = archivedBodyRepository.findById(postId).orElse(null);
             HostingMode effectiveMode = resolveEffectiveHostingMode(post, body != null);
             post.setEffectiveHostingMode(effectiveMode);
+            post.setCanonicalTopics(topicService.getTopicsForPost(postId));
             if (effectiveMode != HostingMode.ARCHIVED_MIRROR) {
                 return new ArchivedPostView(post, null, "");
             }
@@ -140,10 +273,33 @@ public class PostService {
         return HostingMode.EXTERNAL_LINK;
     }
 
-    public record PublicAuthorSummary(String name, long postCount, List<String> sources) {
+    public record PublicAuthorSummary(
+            Long id,
+            String slug,
+            String name,
+            List<String> aliases,
+            long postCount,
+            List<String> sources
+    ) {
     }
 
     public record PublicSourceSummary(Blog blog, long postCount) {
+    }
+
+    public record AuthorProfileView(
+            Long id,
+            String displayName,
+            String slug,
+            String bio,
+            String avatarUrl,
+            Map<String, String> publicExternalLinks,
+            List<PublicSourceSummary> sources,
+            List<TopicService.TopicSummary> topics,
+            long totalPostCount,
+            Integer earliestYear,
+            Integer latestYear,
+            FeedPage feedPage
+    ) {
     }
 
     public record ArchivedPostView(Post post, ArchivedBody archivedBody, String renderedHtml) {

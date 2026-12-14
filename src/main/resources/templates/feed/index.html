@@ -6,127 +6,91 @@
 <header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
 
 <main class="page-main">
+    <nav th:if="${!#lists.isEmpty(topics)}" class="topic-bar" aria-label="Mövzu filtrləri">
+        <a th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null})}"
+           class="topic-pill"
+           th:classappend="${activeTopic == ''} ? ' is-active' : ''">
+            <span>Bütün mövzular</span>
+        </a>
+        <a th:each="ts : ${topics}"
+           th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, topic=${ts.topic().slug}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null})}"
+           class="topic-pill"
+           th:classappend="${activeTopic == ts.topic().slug} ? ' is-active' : ''">
+            <span th:text="${ts.topic().nameAz}">Mövzu</span>
+            <span class="topic-pill-count" th:text="${ts.postCount()}">0</span>
+        </a>
+    </nav>
+
     <div class="feed-status-bar">
         <h1 class="feed-heading">
             <span th:if="${query != null and !query.isEmpty()}" th:text="'Axtarış: “' + ${query} + '”'">Axtarış</span>
-            <span th:if="${(query == null or query.isEmpty()) and activeAuthor != null and !activeAuthor.isEmpty()}"
-                  th:text="'Müəllif: ' + ${activeAuthor}">Müəllif</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and activeSource != null and !activeSource.isEmpty()}"
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic != ''}"
+                  th:text="'Mövzu: ' + ${activeTopicName}">Mövzu</span>
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor != ''}">
+                <span th:text="'Müəllif: ' + ${activeAuthorName}">Müəllif</span>
+                <a th:if="${activeAuthorSlug != null}"
+                   th:href="@{/authors/{slug}(slug=${activeAuthorSlug})}"
+                   class="clear-filter-link">Profilə bax →</a>
+            </span>
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource != ''}"
                   th:text="'Mənbə: ' + ${activeSourceName}">Mənbə seçimi</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'active'}">Aktiv bloqlar</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'archive'}">Arxiv güzgülər</span>
-            <span th:if="${(query == null or query.isEmpty()) and (activeAuthor == null or activeAuthor.isEmpty()) and (activeSource == null or activeSource.isEmpty()) and activeMode == 'all'}">Seçilmiş yazılar</span>
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == '' and activeMode == 'active'}">Aktiv bloqlar</span>
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == '' and activeMode == 'archive'}">Arxiv güzgülər</span>
+            <span th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == '' and activeMode == 'all'}">Seçilmiş yazılar</span>
         </h1>
         <div class="feed-count">
-            <span th:text="${#lists.size(posts)} + ' yazı'">0 yazı</span>
-            <a th:if="${(query != null and !query.isEmpty()) or (activeAuthor != null and !activeAuthor.isEmpty()) or (activeSource != null and !activeSource.isEmpty()) or activeMode != 'all'}"
+            <span th:text="${feedPage.totalCount()} + ' yazı'">0 yazı</span>
+            <span th:if="${feedPage.totalPages() > 1}"
+                  th:text="' · Səhifə ' + ${feedPage.page()} + ' / ' + ${feedPage.totalPages()}"></span>
+            <a th:if="${(query != null and !query.isEmpty()) or activeTopic != '' or activeAuthor != '' or activeSource != '' or activeMode != 'all'}"
                th:href="@{/}"
                class="clear-filter-link">Hamısını göstər</a>
         </div>
     </div>
 
     <div th:if="${#lists.isEmpty(posts)}" class="empty-state">
-        <h2>Hələ dərc olunmuş yazı yoxdur</h2>
-        <p th:if="${query != null and !query.isEmpty()}">Axtarış sorğunuza uyğun nəticə tapılmadı.</p>
-        <p th:if="${query == null or query.isEmpty()}">
+        <h2>Uyğun yazı tapılmadı</h2>
+        <p th:if="${(query != null and !query.isEmpty()) or activeTopic != '' or activeAuthor != '' or activeSource != ''}">
+            Seçilmiş filtr və ya axtarış sorğusuna uyğun nəticə tapılmadı.
+        </p>
+        <p th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}">
             Mənbələrdən yazıları çəkmək və dərc etmək üçün triage bölməsinə keçin.
         </p>
-        <a th:href="@{/admin/triage}" class="btn btn-primary">Triage növbəsinə bax</a>
+        <a th:if="${(query != null and !query.isEmpty()) or activeTopic != '' or activeAuthor != '' or activeSource != ''}"
+           th:href="@{/}" class="btn btn-primary">Bütün yazılara qayıt</a>
+        <a th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}"
+           th:href="@{/admin/triage}" class="btn btn-primary">Triage növbəsinə bax</a>
     </div>
 
     <section th:if="${!#lists.isEmpty(posts)}" class="editorial-grid" aria-label="Yazılar">
-        <article th:each="post : ${posts}" class="post-card">
-
-            <!-- Active External Link Card -->
-            <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
-               th:href="${post.canonicalUrl}"
-               target="_blank"
-               rel="noopener noreferrer"
-               class="post-card-link">
-
-                <div class="post-media">
-                    <img th:if="${post.coverImageUrl != null}"
-                         th:src="${post.coverImageUrl}"
-                         th:alt="${post.title}"
-                         loading="lazy"
-                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <div class="media-placeholder"
-                         th:style="${post.coverImageUrl != null} ? 'display:none;' : 'display:flex;'">
-                        <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
-                        <div class="media-placeholder-meta">
-                            <span class="media-placeholder-tag">Aktiv bloq</span>
-                            <span class="media-placeholder-blog" th:text="${post.blog.name}">Blog</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="post-kicker">
-                    <span th:text="'/ ' + ${azDates.domainLabel(post.blog.baseUrl)}">/ bakuresearchinstitute.org</span>
-                    <span th:if="${post.curationStatus.name() == 'FEATURED'}" class="post-kicker-featured">· Seçilmiş</span>
-                </div>
-
-                <h2 class="post-title" th:text="${post.title}">Başlıq</h2>
-                <p class="post-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
-
-                <div class="post-meta-row">
-                    <div class="meta-date">
-                        <span class="meta-day" th:text="${azDates.day(post.effectivePublishedAt)}">08</span>
-                        <span class="meta-month-year">
-                            <span th:text="${azDates.shortMonth(post.effectivePublishedAt)}">DEK</span>
-                            <span th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
-                        </span>
-                    </div>
-                    <span class="meta-source">
-                        <span th:text="${post.displayAuthor}">Müəllif</span>
-                        <span class="meta-ext-arrow" aria-hidden="true">↗</span>
-                    </span>
-                </div>
-            </a>
-
-            <!-- Archived / Historical Mirror Card -->
-            <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
-               th:href="@{/posts/{id}(id=${post.id})}"
-               class="post-card-link">
-
-                <div class="post-media">
-                    <img th:if="${post.coverImageUrl != null}"
-                         th:src="${post.coverImageUrl}"
-                         th:alt="${post.title}"
-                         loading="lazy"
-                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <div class="media-placeholder"
-                         th:style="${post.coverImageUrl != null} ? 'display:none;' : 'display:flex;'">
-                        <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
-                        <div class="media-placeholder-meta">
-                            <span class="media-placeholder-tag"
-                                  th:text="${post.waybackUrl != null} ? 'Wayback arxivi' : 'Tarixi güzgü'">Wayback arxivi</span>
-                            <span class="media-placeholder-blog" th:text="${post.blog.name}">Əli Novruzov</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="post-kicker">
-                    <span th:text="${post.waybackUrl != null} ? '/ arxiv' : '/ ' + ${azDates.domainLabel(post.blog.baseUrl)} + ' · güzgü'">/ arxiv</span>
-                    <span th:if="${post.curationStatus.name() == 'FEATURED'}" class="post-kicker-featured">· Seçilmiş</span>
-                </div>
-
-                <h2 class="post-title" th:text="${post.title}">Başlıq</h2>
-                <p class="post-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
-
-                <div class="post-meta-row">
-                    <div class="meta-date">
-                        <span class="meta-day" th:text="${azDates.day(post.effectivePublishedAt)}">05</span>
-                        <span class="meta-month-year">
-                            <span th:text="${azDates.shortMonth(post.effectivePublishedAt)}">APR</span>
-                            <span th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
-                        </span>
-                    </div>
-                    <span class="meta-source" th:text="${post.displayAuthor}">Əli Novruzov</span>
-                </div>
-            </a>
-
-        </article>
+        <th:block th:each="post : ${posts}">
+            <article th:replace="~{fragments/post-card :: card(${post})}"></article>
+        </th:block>
     </section>
+
+    <nav th:if="${feedPage.totalPages() > 1}" class="pagination-bar" aria-label="Səhifələmə">
+        <a th:if="${feedPage.hasPrevious()}"
+           th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, topic=${activeTopic != '' ? activeTopic : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null}, page=${feedPage.page() - 1 > 1 ? feedPage.page() - 1 : null})}"
+           class="page-link">← Əvvəlki</a>
+        <span th:if="${!feedPage.hasPrevious()}" class="page-link is-disabled">← Əvvəlki</span>
+
+        <th:block th:each="p : ${feedPage.pageNumbers()}">
+            <span th:if="${p == null}" class="page-ellipsis">…</span>
+            <a th:if="${p != null and p != feedPage.page()}"
+               th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, topic=${activeTopic != '' ? activeTopic : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null}, page=${p > 1 ? p : null})}"
+               class="page-link"
+               th:text="${p}">1</a>
+            <span th:if="${p != null and p == feedPage.page()}"
+                  class="page-link is-active"
+                  aria-current="page"
+                  th:text="${p}">1</span>
+        </th:block>
+
+        <a th:if="${feedPage.hasNext()}"
+           th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, topic=${activeTopic != '' ? activeTopic : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null}, page=${feedPage.page() + 1})}"
+           class="page-link">Növbəti →</a>
+        <span th:if="${!feedPage.hasNext()}" class="page-link is-disabled">Növbəti →</span>
+    </nav>
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>

@@ -1,5 +1,7 @@
 package com.azblog.azblog_backend.ingestion;
 
+import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.author.AuthorResolutionService;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.IngestMethod;
@@ -10,6 +12,7 @@ import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.topic.TopicService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -40,6 +43,8 @@ public class IngestionOrchestrator {
     private final ContentExtractor contentExtractor;
     private final MediaPreservationService mediaPreservationService;
     private final WaybackCdxIngestionStrategy waybackStrategy;
+    private final AuthorResolutionService authorResolutionService;
+    private final TopicService topicService;
 
     public IngestionOrchestrator(BlogRepository blogRepository,
                                  PostRepository postRepository,
@@ -49,7 +54,9 @@ public class IngestionOrchestrator {
                                  NoteworthyEvaluator noteworthyEvaluator,
                                  ContentExtractor contentExtractor,
                                  MediaPreservationService mediaPreservationService,
-                                 WaybackCdxIngestionStrategy waybackStrategy) {
+                                 WaybackCdxIngestionStrategy waybackStrategy,
+                                 AuthorResolutionService authorResolutionService,
+                                 TopicService topicService) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -59,6 +66,8 @@ public class IngestionOrchestrator {
         this.contentExtractor = contentExtractor;
         this.mediaPreservationService = mediaPreservationService;
         this.waybackStrategy = waybackStrategy;
+        this.authorResolutionService = authorResolutionService;
+        this.topicService = topicService;
     }
 
     public synchronized List<IngestionResult> ingestAll() {
@@ -91,12 +100,21 @@ public class IngestionOrchestrator {
         int updated = 0;
         for (Post post : posts) {
             boolean changed = false;
-            String normalizedAuthor = contentExtractor.resolveCanonicalAuthor(
-                    post.getAuthor(), post.getBlog().getAuthor());
-            if (!normalizedAuthor.isBlank() && !normalizedAuthor.equals(post.getAuthor())) {
-                post.setAuthor(normalizedAuthor);
+            Author resolvedAuthor = authorResolutionService.resolveForPost(
+                    post.getAuthor(), post.getBlog());
+            Long resolvedAuthorId = resolvedAuthor != null ? resolvedAuthor.getId() : null;
+            Long currentAuthorId = post.getAuthorEntity() != null ? post.getAuthorEntity().getId() : null;
+            if (!java.util.Objects.equals(resolvedAuthorId, currentAuthorId)) {
+                post.setAuthorEntity(resolvedAuthor);
                 changed = true;
-            } else if (post.getAuthor() != null && !post.getAuthor().isBlank() && normalizedAuthor.isBlank()) {
+            }
+            if (resolvedAuthor != null) {
+                if (!resolvedAuthor.getDisplayName().equals(post.getAuthor())) {
+                    post.setAuthor(resolvedAuthor.getDisplayName());
+                    changed = true;
+                }
+            } else if (post.getAuthor() != null && !post.getAuthor().isBlank()
+                    && contentExtractor.isGenericAuthor(post.getAuthor())) {
                 post.setAuthor(null);
                 changed = true;
             }
@@ -122,6 +140,7 @@ public class IngestionOrchestrator {
                 postRepository.save(post);
                 updated++;
             }
+            topicService.classifyAndSave(post, true);
         }
         return updated;
     }
@@ -201,7 +220,15 @@ public class IngestionOrchestrator {
         post.setSlug(generateUniqueSlug(raw.title()));
         post.setCanonicalUrl(raw.canonicalUrl());
         post.setWaybackUrl(raw.waybackUrl());
-        post.setAuthor(raw.author());
+        Author resolvedAuthor = authorResolutionService.resolveForPost(raw.author(), blog);
+        post.setAuthorEntity(resolvedAuthor);
+        if (resolvedAuthor != null) {
+            post.setAuthor(resolvedAuthor.getDisplayName());
+        } else if (raw.author() != null && !contentExtractor.isGenericAuthor(raw.author())) {
+            post.setAuthor(raw.author());
+        } else {
+            post.setAuthor(null);
+        }
         post.setCoverImageUrl(raw.coverImageUrl());
         post.setPublishedAt(raw.publishedAt());
         post.setExcerpt(raw.excerpt());
@@ -223,6 +250,7 @@ public class IngestionOrchestrator {
         }
 
         Post savedPost = postRepository.save(post);
+        topicService.classifyAndSave(savedPost, false);
 
         ArchivedBody savedBody = null;
         boolean shouldMirror = raw.waybackUrl() != null || blog.shouldMirrorLocally(raw.publishedAt());

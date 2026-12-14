@@ -5,6 +5,8 @@ import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
+import com.azblog.azblog_backend.topic.Topic;
+import com.azblog.azblog_backend.topic.TopicService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,10 +21,14 @@ public class TriageService {
 
     private final PostRepository postRepository;
     private final ArchivedBodyRepository archivedBodyRepository;
+    private final TopicService topicService;
 
-    public TriageService(PostRepository postRepository, ArchivedBodyRepository archivedBodyRepository) {
+    public TriageService(PostRepository postRepository,
+                         ArchivedBodyRepository archivedBodyRepository,
+                         TopicService topicService) {
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
+        this.topicService = topicService;
     }
 
     @Transactional(readOnly = true)
@@ -39,12 +45,22 @@ public class TriageService {
         if (!posts.isEmpty()) {
             List<Long> ids = posts.stream().map(Post::getId).toList();
             Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
+            Map<Long, List<Topic>> topicsByPostId = topicService.getTopicsByPostIds(ids);
             for (Post post : posts) {
                 post.setEffectiveHostingMode(
                         PostService.resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
+                post.setCanonicalTopics(topicsByPostId.getOrDefault(post.getId(), List.of()));
             }
         }
         return posts;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> getManualTopicPostIds(List<Post> posts) {
+        if (posts == null || posts.isEmpty()) {
+            return Set.of();
+        }
+        return topicService.getManualTopicPostIds(posts.stream().map(Post::getId).toList());
     }
 
     @Transactional(readOnly = true)

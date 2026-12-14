@@ -1,7 +1,9 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.author.Author;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.topic.Topic;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -48,6 +50,10 @@ public class Post {
 
     private String author;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "author_id")
+    private Author authorEntity;
+
     @Column(name = "cover_image_url")
     private String coverImageUrl;
 
@@ -84,6 +90,9 @@ public class Post {
 
     @Transient
     private HostingMode effectiveHostingMode;
+
+    @Transient
+    private List<Topic> canonicalTopics = List.of();
 
     public Long getId() {
         return id;
@@ -135,6 +144,14 @@ public class Post {
 
     public void setAuthor(String author) {
         this.author = author;
+    }
+
+    public Author getAuthorEntity() {
+        return authorEntity;
+    }
+
+    public void setAuthorEntity(Author authorEntity) {
+        this.authorEntity = authorEntity;
     }
 
     public String getCoverImageUrl() {
@@ -238,11 +255,34 @@ public class Post {
         this.effectiveHostingMode = effectiveHostingMode;
     }
 
+    public List<Topic> getCanonicalTopics() {
+        return canonicalTopics == null ? List.of() : canonicalTopics;
+    }
+
+    public void setCanonicalTopics(List<Topic> canonicalTopics) {
+        this.canonicalTopics = canonicalTopics == null ? List.of() : canonicalTopics;
+    }
+
+    public boolean hasCanonicalTopic(String slug) {
+        if (slug == null || canonicalTopics == null) {
+            return false;
+        }
+        for (Topic topic : canonicalTopics) {
+            if (slug.equals(topic.getSlug())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public OffsetDateTime getEffectivePublishedAt() {
         return publishedAt != null ? publishedAt : createdAt;
     }
 
     public String getDisplayAuthor() {
+        if (authorEntity != null && authorEntity.getDisplayName() != null && !authorEntity.getDisplayName().isBlank()) {
+            return authorEntity.getDisplayName();
+        }
         if (author != null && !author.isBlank()) {
             return author;
         }
@@ -250,6 +290,10 @@ public class Post {
             return blog.getAuthor();
         }
         return blog != null ? blog.getName() : "";
+    }
+
+    public String getAuthorSlug() {
+        return authorEntity != null ? authorEntity.getSlug() : null;
     }
 
     /**

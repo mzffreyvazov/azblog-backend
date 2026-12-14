@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<article th:fragment="card(post)"
+         th:with="placeholderUrl=${placeholderBanners.bannerForPost(post.id)}"
+         class="post-card">
+
+    <!-- Active External Link Card -->
+    <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
+       th:href="${post.canonicalUrl}"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="post-card-link">
+
+        <div class="post-media">
+            <img th:if="${post.coverImageUrl != null}"
+                 th:src="${post.coverImageUrl}"
+                 th:alt="${post.title}"
+                 loading="lazy"
+                 decoding="async"
+                 th:attr="data-fallback=${placeholderUrl}"
+                 onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
+            <img th:if="${post.coverImageUrl == null and placeholderUrl != null}"
+                 th:src="${placeholderUrl}"
+                 th:alt="${post.title}"
+                 loading="lazy"
+                 decoding="async"
+                 onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
+            <div class="media-placeholder"
+                 th:style="${post.coverImageUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
+                <div class="media-placeholder-meta">
+                    <span class="media-placeholder-tag">Aktiv bloq</span>
+                    <span class="media-placeholder-blog" th:text="${post.blog.name}">Blog</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="post-kicker">
+            <span th:text="'/ ' + ${azDates.domainLabel(post.blog.baseUrl)}">/ bakuresearchinstitute.org</span>
+            <span th:if="${post.curationStatus.name() == 'FEATURED'}" class="post-kicker-featured">· Seçilmiş</span>
+        </div>
+
+        <h2 class="post-title" th:text="${post.title}">Başlıq</h2>
+        <p class="post-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
+
+        <div th:if="${!post.canonicalTopics.isEmpty()}" class="card-topics">
+            <span th:each="topic, iter : ${post.canonicalTopics}"
+                  th:if="${iter.index < 2}"
+                  class="card-topic-tag"
+                  th:text="${topic.nameAz}">Mövzu</span>
+        </div>
+
+        <div class="post-meta-row">
+            <div class="meta-date">
+                <span class="meta-day" th:text="${azDates.day(post.effectivePublishedAt)}">08</span>
+                <span class="meta-month-year">
+                    <span th:text="${azDates.shortMonth(post.effectivePublishedAt)}">DEK</span>
+                    <span th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
+                </span>
+            </div>
+            <span class="meta-source">
+                <span th:text="${post.displayAuthor}">Müəllif</span>
+                <span class="meta-ext-arrow" aria-hidden="true">↗</span>
+            </span>
+        </div>
+    </a>
+
+    <!-- Archived / Historical Mirror Card -->
+    <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
+       th:href="@{/posts/{id}(id=${post.id})}"
+       class="post-card-link">
+
+        <div class="post-media">
+            <img th:if="${post.coverImageUrl != null}"
+                 th:src="${post.coverImageUrl}"
+                 th:alt="${post.title}"
+                 loading="lazy"
+                 decoding="async"
+                 th:attr="data-fallback=${placeholderUrl}"
+                 onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
+            <img th:if="${post.coverImageUrl == null and placeholderUrl != null}"
+                 th:src="${placeholderUrl}"
+                 th:alt="${post.title}"
+                 loading="lazy"
+                 decoding="async"
+                 onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
+            <div class="media-placeholder"
+                 th:style="${post.coverImageUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
+                <div class="media-placeholder-meta">
+                    <span class="media-placeholder-tag"
+                          th:text="${post.waybackUrl != null} ? 'Wayback arxivi' : 'Tarixi güzgü'">Wayback arxivi</span>
+                    <span class="media-placeholder-blog" th:text="${post.blog.name}">Əli Novruzov</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="post-kicker">
+            <span th:text="${post.waybackUrl != null} ? '/ arxiv' : '/ ' + ${azDates.domainLabel(post.blog.baseUrl)} + ' · güzgü'">/ arxiv</span>
+            <span th:if="${post.curationStatus.name() == 'FEATURED'}" class="post-kicker-featured">· Seçilmiş</span>
+        </div>
+
+        <h2 class="post-title" th:text="${post.title}">Başlıq</h2>
+        <p class="post-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
+
+        <div th:if="${!post.canonicalTopics.isEmpty()}" class="card-topics">
+            <span th:each="topic, iter : ${post.canonicalTopics}"
+                  th:if="${iter.index < 2}"
+                  class="card-topic-tag"
+                  th:text="${topic.nameAz}">Mövzu</span>
+        </div>
+
+        <div class="post-meta-row">
+            <div class="meta-date">
+                <span class="meta-day" th:text="${azDates.day(post.effectivePublishedAt)}">05</span>
+                <span class="meta-month-year">
+                    <span th:text="${azDates.shortMonth(post.effectivePublishedAt)}">APR</span>
+                    <span th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
+                </span>
+            </div>
+            <span class="meta-source" th:text="${post.displayAuthor}">Əli Novruzov</span>
+        </div>
+    </a>
+
+</article>
+
+</body>
+</html>

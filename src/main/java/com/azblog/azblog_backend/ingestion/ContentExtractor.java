@@ -37,7 +37,7 @@ public class ContentExtractor {
     private static final Pattern STANDALONE_BR_LINE = Pattern.compile("(?m)^\\s*<br\\s*/?>\\s*$");
     private static final Pattern AZ_DIACRITIC = Pattern.compile("[əğşçöüıƏĞŞÇÖÜİ]");
     private static final Set<String> GENERIC_AUTHORS = Set.of(
-            "admin", "administrator", "unknown", "anonymous", "author", "user", "blogger", "editor"
+            "admin", "administrator", "unknown", "anonymous", "author", "user", "blogger", "editor", "briadmin"
     );
     private static final List<String> FALLBACK_SELECTORS = List.of(
             "#Blog1 .post-body",
@@ -297,6 +297,7 @@ public class ContentExtractor {
             String candidate = pickBestImageSrc(img);
             String resolved = resolveUrl(img, candidate, baseUrl);
             resolved = WaybackUrlResolver.stripWaybackPrefix(resolved);
+            resolved = stripJetpackPendingParam(resolved);
             if (!isUsableImageUrl(resolved)) {
                 img.remove();
                 continue;
@@ -325,16 +326,52 @@ public class ContentExtractor {
                 }
             }
         }
+
+        Set<String> blockContainers = Set.of("div", "body", "section", "article", "center");
+        for (Element img : doc.select("img")) {
+            Element parent = img.parent();
+            Element mediaNode = (parent != null && "a".equals(parent.tagName())
+                    && parent.childrenSize() == 1 && cleanText(parent.text()).isEmpty())
+                    ? parent
+                    : img;
+            Element container = mediaNode.parent();
+            if (container != null && blockContainers.contains(container.tagName())) {
+                boolean containerOnlyHasMedia = cleanText(container.text()).isEmpty();
+                boolean hasSiblingBlocks = container.selectFirst("p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, div") != null;
+                if (containerOnlyHasMedia || hasSiblingBlocks) {
+                    mediaNode.wrap("<p></p>");
+                }
+            }
+        }
     }
 
     private String pickBestImageSrc(Element img) {
-        for (String attr : List.of("data-orig-file", "data-src", "data-lazy-src", "src")) {
+        for (String attr : List.of("data-orig-file", "data-src", "src", "data-lazy-src")) {
             String val = img.attr(attr).trim();
-            if (!val.isBlank() && !val.toLowerCase(Locale.ROOT).startsWith("data:")) {
-                return val;
+            if (val.isBlank()) {
+                continue;
             }
+            String lower = val.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("data:")) {
+                continue;
+            }
+            if ("src".equals(attr) && (lower.contains("blank.gif") || lower.contains("spacer.gif"))) {
+                continue;
+            }
+            return stripJetpackPendingParam(val);
         }
         return "";
+    }
+
+    private String stripJetpackPendingParam(String url) {
+        if (url == null || !url.contains("is-pending-load=")) {
+            return url;
+        }
+        String cleaned = url.replaceAll("([?&])is-pending-load=[^&]*&?", "$1");
+        if (cleaned.endsWith("?") || cleaned.endsWith("&")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1);
+        }
+        return cleaned;
     }
 
     private String resolveUrl(Element el, String rawUrl, String baseUrl) {
@@ -468,6 +505,17 @@ public class ContentExtractor {
             return true;
         }
         return foldForAuthorMatch(tokens[half - 1]).equals(foldForAuthorMatch(tokens[tokens.length - 1]));
+    }
+
+    public boolean isGenericAuthor(String rawAuthor) {
+        if (rawAuthor == null || rawAuthor.isBlank()) {
+            return true;
+        }
+        return GENERIC_AUTHORS.contains(rawAuthor.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public String authorMatchKey(String input) {
+        return foldForAuthorMatch(input);
     }
 
     private String foldForAuthorMatch(String input) {
@@ -623,7 +671,52 @@ public class ContentExtractor {
                 .replace('\u00A0', ' ')
                 .replace("\r\n", "\n");
         normalized = STANDALONE_BR_LINE.matcher(normalized).replaceAll("");
+        normalized = separateStandaloneImageLines(normalized);
         return MULTI_NEWLINES.matcher(normalized.trim()).replaceAll("\n\n");
+    }
+
+    private String separateStandaloneImageLines(String markdown) {
+        String[] lines = markdown.split("\n", -1);
+        if (lines.length < 2) {
+            return markdown;
+        }
+        StringBuilder out = new StringBuilder(markdown.length() + 32);
+        for (int i = 0; i < lines.length; i++) {
+            out.append(lines[i]);
+            if (i + 1 < lines.length) {
+                out.append('\n');
+                String nextTrimmed = lines[i + 1].trim();
+                if (!nextTrimmed.isEmpty()
+                        && !nextTrimmed.startsWith(":")
+                        && !nextTrimmed.startsWith("{#")
+                        && isStandaloneImageLine(lines[i])) {
+                    out.append('\n');
+                }
+            }
+        }
+        return out.toString();
+    }
+
+    private boolean isStandaloneImageLine(String line) {
+        String trimmed = line == null ? "" : line.trim();
+        if (!trimmed.startsWith("![") && !trimmed.startsWith("[![")) {
+            return false;
+        }
+        Node doc = markdownParser.parse(trimmed);
+        Node firstBlock = doc.getFirstChild();
+        if (firstBlock == null || firstBlock.getNext() != null) {
+            return false;
+        }
+        Node child = firstBlock.getFirstChild();
+        if (child == null || child.getNext() != null) {
+            return false;
+        }
+        if (child instanceof Image) {
+            return true;
+        }
+        return child instanceof com.vladsch.flexmark.ast.Link link
+                && link.getFirstChild() instanceof Image
+                && link.getFirstChild() == link.getLastChild();
     }
 
     public record ExtractedContent(

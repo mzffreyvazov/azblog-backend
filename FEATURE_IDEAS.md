@@ -58,7 +58,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 4. Coherent Cross-Site Tagging & Search System — ⏳ Planned (Sprint 2 / Phase 2)
+## 4. Coherent Cross-Site Tagging & Search System — 🚧 Phase 1.5 Implemented (Sprint 2: Canonical Topics & PG Search; Sprint 4: `pgvector` Hybrid Search)
 
 ### Idea
 - Raw tags across 75 blogs are inconsistent (mixed Azerbaijani/English/ASCII spelling, noisy one-off tags, or zero tags on older Blogger posts).
@@ -74,7 +74,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 5. Unified Author Profiles (`/authors/{slug}`) — 🚧 Partially Implemented (Sprint 1: `/authors` directory & `/?author=...`; Sprint 2: `authors` table & `/authors/{slug}`)
+## 5. Unified Author Profiles (`/authors/{slug}`) — ✅ Implemented (Sprint 2)
 
 ### Idea
 - Many authors wrote across multiple blogs and publications (e.g., Elçin İmanov on `yaram-az.blogspot.com` + `doktormann.wordpress.com`; Natiq Ədilov on `natig-adilov.blogspot.com` + `natiqadilov.com`; İlkin Hüseynli on `Rasional` + `BRI`).

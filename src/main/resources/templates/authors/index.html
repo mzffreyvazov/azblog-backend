@@ -52,8 +52,8 @@
         </div>
         <div class="directory-grid" id="authorsGrid">
             <a th:each="a : ${authors}"
-               th:href="@{/(author=${a.name()})}"
-               th:attr="data-filter-text=${a.name() + ' ' + #strings.listJoin(a.sources(), ' ')}"
+               th:href="@{/authors/{slug}(slug=${a.slug()})}"
+               th:attr="data-filter-text=${a.name() + ' ' + #strings.listJoin(a.aliases(), ' ') + ' ' + #strings.listJoin(a.sources(), ' ')}"
                class="directory-card">
                 <div class="directory-card-top">
                     <span class="directory-card-title" th:text="${a.name()}">Müəllif</span>

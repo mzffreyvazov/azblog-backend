@@ -83,4 +83,20 @@ public class AzDateFormatter {
         }
         return host;
     }
+
+    public String linkLabel(String key) {
+        if (key == null || key.isBlank()) {
+            return "Keçid";
+        }
+        return switch (key.trim().toLowerCase()) {
+            case "facebook" -> "Facebook";
+            case "twitter", "x" -> "X (Twitter)";
+            case "youtube" -> "YouTube";
+            case "instagram" -> "Instagram";
+            case "telegram" -> "Telegram";
+            case "linkedin" -> "LinkedIn";
+            case "website", "blog" -> "Veb-sayt";
+            default -> key.trim();
+        };
+    }
 }

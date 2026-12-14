@@ -12,13 +12,13 @@
 
 ## 1. Already Fetched / Onboarded (5)
 
-> *Last synced with live database: `2026-12-14` (**5** sources, **340** total posts [`247` public / `93` in triage / `230` mirrored bodies], **34** unique canonical authors, **399** stored local images).*
+> *Last synced with live database: `2026-12-14` (**5** sources, **340** total posts [`247` public / `93` in triage / `230` mirrored bodies], **36** unified authors [`33` public + `3` pre-seeded backlog], **495** canonical topic assignments across `340/340` posts, **400** stored local images).*
 
 | Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | Baku Research Institute | https://bakuresearchinstitute.org/ | `WORDPRESS_API` | `ACTIVE` / `EXTERNAL_LINK` | **100** (`100` / `0`) | 23 | — *(live hotlinks)* | Auto-published (`requires_triage: false`); `/en/` excluded |
 | Əli Novruzov | http://alinovruzov.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **155** (`75` / `80`) | 1 | `46` stored (`53` failed) | Full archive mirrored locally; essays live, short clippings in triage |
-| Rasional | https://rasional.org/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **28** (`25` / `3`) | 8 | `22` stored (`6` failed) | Archive (`wayback_to: 20220301`); `25` essays + `3` video samples |
+| Rasional | https://rasional.org/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **28** (`25` / `3`) | 8 | `23` stored (`7` failed) | Archive (`wayback_to: 20220301`); `25` essays + `3` video samples |
 | İlkin Hacıyev | https://ilkinhajiyev.blogspot.com/ | `BLOGGER_ATOM` + Wayback | `DORMANT_LIVE` / Hybrid `<2015` | **17** (`13` / `4`) | 1 | `39` stored (`0` failed) | Live feed + Wayback `archive_backfill: true`; `16` mirrored bodies (`bleed_count: 0`) |
 | Araz Yusubov | https://arazyusubov.wordpress.com/ | `WORDPRESS_COM_API` | `ACTIVE` / Hybrid `<2015` | **40** (`34` / `6`) | 1 | `292` stored (`0` failed) | `31` pre-2015 posts locally mirrored; post-2015 link externally |
 
@@ -123,5 +123,6 @@
 | **Already fetched & onboarded** | **5** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`) |
 | **Remaining in backlog** | **70** (`22` Live/Check Blogspot + `20` Live/Check WordPress/LiveJournal + `28` Wayback Archives) |
 | **Total ingested posts** | **340** (`247` published/featured · `93` pending triage · `230` locally mirrored) |
-| **Unique canonical authors (ingested)** | **34** |
-| **Preserved local media assets** | **399 `STORED`** (`59` unrecoverable Wayback `FAILED` assets omitted cleanly) |
+| **Unified canonical authors (`authors` table)** | **36** (`33` public with published/featured posts + `3` pre-seeded backlog authors) |
+| **Canonical topic assignments (`post_topics`)** | **495** assignments across **340/340** posts (`13` curated topics) |
+| **Preserved local media assets** | **400 `STORED`** (`60` unrecoverable Wayback `FAILED` assets omitted cleanly) |

@@ -6,6 +6,7 @@ import com.azblog.azblog_backend.ingestion.IngestionResult;
 import com.azblog.azblog_backend.media.MediaBackfillService;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -30,17 +31,20 @@ public class AdminTriageController {
     private final BlogRepository blogRepository;
     private final IngestionOrchestrator ingestionOrchestrator;
     private final MediaBackfillService mediaBackfillService;
+    private final TopicService topicService;
     private final AzDateFormatter azDateFormatter;
 
     public AdminTriageController(TriageService triageService,
                                  BlogRepository blogRepository,
                                  IngestionOrchestrator ingestionOrchestrator,
                                  MediaBackfillService mediaBackfillService,
+                                 TopicService topicService,
                                  AzDateFormatter azDateFormatter) {
         this.triageService = triageService;
         this.blogRepository = blogRepository;
         this.ingestionOrchestrator = ingestionOrchestrator;
         this.mediaBackfillService = mediaBackfillService;
+        this.topicService = topicService;
         this.azDateFormatter = azDateFormatter;
     }
 
@@ -56,6 +60,8 @@ public class AdminTriageController {
         String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
         List<Post> posts = triageService.getPostsByStatusAndAuthor(status, cleanAuthor);
         model.addAttribute("posts", posts);
+        model.addAttribute("allTopics", topicService.getAllTopics());
+        model.addAttribute("manualTopicPostIds", triageService.getManualTopicPostIds(posts));
         model.addAttribute("activeStatus", status);
         model.addAttribute("activeAuthor", cleanAuthor != null ? cleanAuthor : "");
         model.addAttribute("authorOptions", triageService.getAuthorsWithCounts());
@@ -63,6 +69,7 @@ public class AdminTriageController {
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "");
         model.addAttribute("activeSource", "");
+        model.addAttribute("activeTopic", "");
         model.addAttribute("query", "");
         return "admin/triage";
     }
@@ -169,6 +176,17 @@ public class AdminTriageController {
                          RedirectAttributes redirectAttributes) {
         Post post = triageService.updateStatus(id, CurationStatus.REJECTED, curatorNote);
         redirectAttributes.addFlashAttribute("flashMessage", "Rədd edildi: " + post.getTitle());
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+    }
+
+    @PostMapping("/triage/{id}/topics")
+    public String updateTopics(@PathVariable("id") Long id,
+                               @RequestParam(name = "topicSlugs", required = false) List<String> topicSlugs,
+                               @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                               @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                               RedirectAttributes redirectAttributes) {
+        Post post = topicService.updateManualTopics(id, topicSlugs == null ? List.of() : topicSlugs);
+        redirectAttributes.addFlashAttribute("flashMessage", "Mövzular yeniləndi: " + post.getTitle());
         return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
     }
 

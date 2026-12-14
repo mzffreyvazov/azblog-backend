@@ -270,4 +270,61 @@ class ContentAndMarkdownTest {
         assertThat(extracted.markdown()).doesNotContain("**Bu yazının");
         assertThat(extracted.markdown()).contains("https://example.az/snow.jpg", "First snow in Baku");
     }
+
+    @Test
+    void contentExtractorExtractsElementorJetpackImageAndCaptionCleanly() {
+        ContentExtractor extractor = new ContentExtractor();
+        MarkdownRendererService renderer = new MarkdownRendererService();
+
+        String html = """
+                <html lang="az">
+                <body>
+                <article id="post-906">
+                  <div class="entry-content clr" itemprop="text">
+                    <div data-elementor-type="wp-post" data-elementor-id="906" class="elementor elementor-906">
+                      <div class="elementor-element elementor-widget elementor-widget-image">
+                        <div class="elementor-widget-container">
+                          <div class="elementor-image">
+                            <figure class="wp-caption">
+                              <img width="1920" height="1080"
+                                   src="https://i0.wp.com/rasional.org/wp-content/uploads/2021/04/Untitled.png?fit=1920%2C1080&amp;ssl=1"
+                                   data-lazy-src="https://i0.wp.com/rasional.org/wp-content/uploads/2021/04/Untitled.png?fit=1920%2C1080&amp;ssl=1&amp;is-pending-load=1"
+                                   alt="" loading="lazy" />
+                              <figcaption class="widget-image-caption wp-caption-text">1967-ci ildə Kathrine Switzer Boston Marafonunda iştirak edən ilk qadın idi. Xalq 5 ilə hazır oldu.</figcaption>
+                            </figure>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="elementor-element elementor-widget elementor-widget-text-editor">
+                        <div class="elementor-widget-container">
+                          <p>Yeni, ələlxüsus da proqressiv fikirlər səsləndirənlər tez-tez “xalq buna hazır deyil” iradı ilə qarşılaşırlar.</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+                </body>
+                </html>
+                """;
+
+        ExtractionConfig config = new ExtractionConfig(List.of(), "article div.entry-content, div.entry-content", null);
+        ContentExtractor.ExtractedContent extracted = extractor.extractFromHtml(
+                "https://rasional.org/columns/xalq-hazir-deyil-iddiasi-barede/",
+                html,
+                config,
+                false
+        );
+
+        String expectedImageUrl = "https://i0.wp.com/rasional.org/wp-content/uploads/2021/04/Untitled.png?fit=1920%2C1080&ssl=1";
+        assertThat(extracted.markdown()).contains(expectedImageUrl);
+        assertThat(extracted.markdown()).doesNotContain("is-pending-load=1");
+        assertThat(extracted.markdown()).contains("1967-ci ildə Kathrine Switzer Boston Marafonunda iştirak edən ilk qadın idi. Xalq 5 ilə hazır oldu.");
+        assertThat(extracted.plainText()).contains("Yeni, ələlxüsus da proqressiv fikirlər səsləndirənlər");
+
+        String localMarkdown = extracted.markdown().replace(expectedImageUrl, "/media/" + "c".repeat(64) + ".png");
+        String rendered = renderer.renderSafeHtml(localMarkdown);
+        assertThat(rendered).contains("<figure class=\"reader-figure\">");
+        assertThat(rendered).contains("src=\"/media/" + "c".repeat(64) + ".png\"");
+        assertThat(rendered).contains("<figcaption>1967-ci ildə Kathrine Switzer Boston Marafonunda iştirak edən ilk qadın idi. Xalq 5 ilə hazır oldu.</figcaption>");
+    }
 }

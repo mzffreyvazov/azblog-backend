@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${profile.displayName()} + ' — azblog müəllif profili')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+
+<main class="page-main">
+    <a th:href="@{/authors}" class="reader-back">← Müəlliflər və Mənbələr</a>
+
+    <section class="author-profile-header">
+        <div class="author-profile-top">
+            <img th:if="${profile.avatarUrl() != null and !profile.avatarUrl().isEmpty()}"
+                 th:src="${profile.avatarUrl()}"
+                 th:alt="${profile.displayName()}"
+                 class="author-avatar">
+            <div>
+                <div class="author-profile-kicker">Müəllif profili</div>
+                <h1 class="author-profile-name" th:text="${profile.displayName()}">Müəllif</h1>
+                <p th:if="${profile.bio() != null and !profile.bio().isEmpty()}"
+                   class="author-bio"
+                   th:text="${profile.bio()}"></p>
+                <div class="author-stats">
+                    <span th:text="${profile.totalPostCount()} + ' yazı'">0 yazı</span>
+                    <span th:if="${profile.earliestYear() != null and profile.latestYear() != null}"
+                          th:text="${profile.earliestYear().equals(profile.latestYear())} ? ' · ' + ${profile.earliestYear()} : ' · ' + ${profile.earliestYear()} + '–' + ${profile.latestYear()}"></span>
+                </div>
+            </div>
+        </div>
+
+        <div th:if="${!profile.sources().isEmpty()}" class="author-sources-row">
+            <span class="author-meta-label">Mənbələr:</span>
+            <a th:each="src : ${profile.sources()}"
+               th:href="@{/(source=${src.blog().slug})}"
+               class="author-source-badge">
+                <span th:text="${src.blog().name}">Mənbə</span>
+                <span class="topic-pill-count" th:text="${src.postCount()}">0</span>
+            </a>
+        </div>
+
+        <div th:if="${!profile.publicExternalLinks().isEmpty()}" class="author-external-links">
+            <span class="author-meta-label">Keçidlər:</span>
+            <a th:each="entry : ${profile.publicExternalLinks()}"
+               th:href="${entry.value}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="external-link-chip">
+                <span th:text="${azDates.linkLabel(entry.key)}">Facebook</span>
+                <span aria-hidden="true">↗</span>
+            </a>
+        </div>
+    </section>
+
+    <nav th:if="${!profile.topics().isEmpty()}" class="topic-bar" aria-label="Müəllifin mövzuları">
+        <a th:href="@{/authors/{slug}(slug=${profile.slug()})}"
+           class="topic-pill"
+           th:classappend="${activeTopic == ''} ? ' is-active' : ''">
+            <span>Bütün mövzular</span>
+            <span class="topic-pill-count" th:text="${profile.totalPostCount()}">0</span>
+        </a>
+        <a th:each="ts : ${profile.topics()}"
+           th:href="@{/authors/{slug}(slug=${profile.slug()}, topic=${ts.topic().slug})}"
+           class="topic-pill"
+           th:classappend="${activeTopic == ts.topic().slug} ? ' is-active' : ''">
+            <span th:text="${ts.topic().nameAz}">Mövzu</span>
+            <span class="topic-pill-count" th:text="${ts.postCount()}">0</span>
+        </a>
+    </nav>
+
+    <div class="feed-status-bar">
+        <h2 class="feed-heading">
+            <span th:if="${activeTopic != ''}" th:text="'Mövzu: ' + ${activeTopicName}">Mövzu</span>
+            <span th:if="${activeTopic == ''}">Bütün yazıları</span>
+        </h2>
+        <div class="feed-count">
+            <span th:text="${feedPage.totalCount()} + ' yazı'">0 yazı</span>
+            <span th:if="${feedPage.totalPages() > 1}"
+                  th:text="' · Səhifə ' + ${feedPage.page()} + ' / ' + ${feedPage.totalPages()}"></span>
+            <a th:if="${activeTopic != ''}"
+               th:href="@{/authors/{slug}(slug=${profile.slug()})}"
+               class="clear-filter-link">Hamısını göstər</a>
+        </div>
+    </div>
+
+    <div th:if="${#lists.isEmpty(posts)}" class="empty-state">
+        <h2>Bu mövzuda yazı tapılmadı</h2>
+        <p>Müəllifin digər yazılarına baxmaq üçün mövzu filtrini sıfırlayın.</p>
+        <a th:href="@{/authors/{slug}(slug=${profile.slug()})}" class="btn btn-primary">Bütün yazılar</a>
+    </div>
+
+    <section th:if="${!#lists.isEmpty(posts)}" class="editorial-grid" aria-label="Müəllifin yazıları">
+        <th:block th:each="post : ${posts}">
+            <article th:replace="~{fragments/post-card :: card(${post})}"></article>
+        </th:block>
+    </section>
+
+    <nav th:if="${feedPage.totalPages() > 1}" class="pagination-bar" aria-label="Səhifələmə">
+        <a th:if="${feedPage.hasPrevious()}"
+           th:href="@{/authors/{slug}(slug=${profile.slug()}, topic=${activeTopic != '' ? activeTopic : null}, page=${feedPage.page() - 1 > 1 ? feedPage.page() - 1 : null})}"
+           class="page-link">← Əvvəlki</a>
+        <span th:if="${!feedPage.hasPrevious()}" class="page-link is-disabled">← Əvvəlki</span>
+
+        <th:block th:each="p : ${feedPage.pageNumbers()}">
+            <span th:if="${p == null}" class="page-ellipsis">…</span>
+            <a th:if="${p != null and p != feedPage.page()}"
+               th:href="@{/authors/{slug}(slug=${profile.slug()}, topic=${activeTopic != '' ? activeTopic : null}, page=${p > 1 ? p : null})}"
+               class="page-link"
+               th:text="${p}">1</a>
+            <span th:if="${p != null and p == feedPage.page()}"
+                  class="page-link is-active"
+                  aria-current="page"
+                  th:text="${p}">1</span>
+        </th:block>
+
+        <a th:if="${feedPage.hasNext()}"
+           th:href="@{/authors/{slug}(slug=${profile.slug()}, topic=${activeTopic != '' ? activeTopic : null}, page=${feedPage.page() + 1})}"
+           class="page-link">Növbəti →</a>
+        <span th:if="${!feedPage.hasNext()}" class="page-link is-disabled">Növbəti →</span>
+    </nav>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

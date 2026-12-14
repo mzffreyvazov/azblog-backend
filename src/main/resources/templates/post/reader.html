@@ -17,7 +17,13 @@
             <div class="provenance-grid">
                 <span>Mənbə: <a th:href="@{/(source=${post.blog.slug})}" class="provenance-link"><strong th:text="${post.blog.name}">Bloq</strong></a></span>
                 <span th:if="${post.hasDistinctAuthor()}">
-                    Müəllif: <a th:href="@{/(author=${post.displayAuthor})}" class="provenance-link"><strong th:text="${post.displayAuthor}">Müəllif</strong></a>
+                    Müəllif:
+                    <a th:if="${post.authorSlug != null}"
+                       th:href="@{/authors/{slug}(slug=${post.authorSlug})}"
+                       class="provenance-link"><strong th:text="${post.displayAuthor}">Müəllif</strong></a>
+                    <a th:unless="${post.authorSlug != null}"
+                       th:href="@{/(author=${post.displayAuthor})}"
+                       class="provenance-link"><strong th:text="${post.displayAuthor}">Müəllif</strong></a>
                 </span>
                 <span th:if="${post.effectivePublishedAt != null}">
                     Orijinal tarix: <strong th:text="${azDates.fullDate(post.effectivePublishedAt)}">05 aprel 2009</strong>
@@ -45,9 +51,22 @@
         <header class="reader-header">
             <h1 class="reader-title" th:text="${post.title}">Başlıq</h1>
             <div class="reader-byline">
-                <a th:href="@{/(author=${post.displayAuthor})}" class="reader-byline-link" th:text="${post.displayAuthor}">Müəllif</a>
+                <a th:if="${post.authorSlug != null}"
+                   th:href="@{/authors/{slug}(slug=${post.authorSlug})}"
+                   class="reader-byline-link"
+                   th:text="${post.displayAuthor}">Müəllif</a>
+                <a th:unless="${post.authorSlug != null}"
+                   th:href="@{/(author=${post.displayAuthor})}"
+                   class="reader-byline-link"
+                   th:text="${post.displayAuthor}">Müəllif</a>
                 <span th:if="${post.wordCount != null and post.wordCount > 0}"
                       th:text="' · ' + ${post.wordCount} + ' söz'"></span>
+            </div>
+            <div th:if="${!post.canonicalTopics.isEmpty()}" class="reader-topics">
+                <a th:each="topic : ${post.canonicalTopics}"
+                   th:href="@{/(topic=${topic.slug})}"
+                   class="topic-chip"
+                   th:text="${topic.nameAz}">Mövzu</a>
             </div>
         </header>
 
@@ -55,7 +74,8 @@
             <p>Məzmun yüklənir...</p>
         </div>
 
-        <div th:if="${!post.tagList.isEmpty()}" class="reader-tags">
+        <div th:if="${!post.tagList.isEmpty()}" class="reader-raw-tags">
+            <span class="reader-raw-tags-label">Orijinal teqlər:</span>
             <span th:each="tag : ${post.tagList}" class="tag-chip" th:text="${tag}">teq</span>
         </div>
     </article>

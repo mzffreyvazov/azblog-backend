@@ -1,9 +1,11 @@
 package com.azblog.azblog_backend.blog;
 
+import com.azblog.azblog_backend.author.AuthorResolutionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,16 +24,21 @@ import java.util.Map;
  * Idempotently seeds {@code blogs} from {@code classpath:sources.yaml} on startup.
  */
 @Component
+@Order(2)
 public class SourceSeeder implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(SourceSeeder.class);
 
     private final BlogRepository blogRepository;
     private final HostingProperties hostingProperties;
+    private final AuthorResolutionService authorResolutionService;
 
-    public SourceSeeder(BlogRepository blogRepository, HostingProperties hostingProperties) {
+    public SourceSeeder(BlogRepository blogRepository,
+                        HostingProperties hostingProperties,
+                        AuthorResolutionService authorResolutionService) {
         this.blogRepository = blogRepository;
         this.hostingProperties = hostingProperties;
+        this.authorResolutionService = authorResolutionService;
     }
 
     @Override
@@ -92,6 +99,7 @@ public class SourceSeeder implements ApplicationRunner {
             blog.setSlug(SlugGenerator.toSlug(name));
         }
         blog.setAuthor(author);
+        blog.setDefaultAuthor(author != null ? authorResolutionService.resolveOrCreate(author) : null);
         blog.setBaseUrl(baseUrl);
         blog.setFeedUrl(feedUrl);
         blog.setIngestMethod(ingestMethod);

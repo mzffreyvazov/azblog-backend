@@ -18,12 +18,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("SELECT p.canonicalUrl FROM Post p WHERE p.blog.id = :blogId")
     Set<String> findCanonicalUrlsByBlogId(@Param("blogId") Long blogId);
 
-    @Query("SELECT p FROM Post p JOIN FETCH p.blog b WHERE p.blog.id = :blogId ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC")
+    @Query("SELECT p FROM Post p JOIN FETCH p.blog b LEFT JOIN FETCH p.authorEntity a WHERE p.blog.id = :blogId ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC")
     List<Post> findByBlogId(@Param("blogId") Long blogId);
 
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b
+            LEFT JOIN FETCH p.authorEntity a
             WHERE p.id = :id
             """)
     Optional<Post> findByIdWithBlog(@Param("id") Long id);
@@ -54,6 +55,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b
+            LEFT JOIN FETCH p.authorEntity a
             WHERE p.id IN :ids
             """)
     List<Post> findAllByIdInWithBlog(@Param("ids") Collection<Long> ids);
@@ -61,6 +63,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b
+            LEFT JOIN FETCH p.authorEntity a
             WHERE p.curationStatus = :status
             ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
             """)
@@ -69,8 +72,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b
+            LEFT JOIN FETCH p.authorEntity a
             WHERE p.curationStatus = :status
-              AND LOWER(COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+              AND LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
             ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
             """)
     List<Post> findByCurationStatusAndEffectiveAuthorWithBlog(@Param("status") CurationStatus status,
@@ -79,18 +83,20 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             SELECT COUNT(p) FROM Post p
             JOIN p.blog b
+            LEFT JOIN p.authorEntity a
             WHERE p.curationStatus = :status
-              AND LOWER(COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+              AND LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
             """)
     long countByCurationStatusAndEffectiveAuthor(@Param("status") CurationStatus status,
                                                  @Param("author") String author);
 
     @Query("""
-            SELECT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)
+            SELECT COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)
             FROM Post p
             JOIN p.blog b
-            GROUP BY COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
-            ORDER BY COUNT(p) DESC, COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
+            LEFT JOIN p.authorEntity a
+            GROUP BY COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
+            ORDER BY COUNT(p) DESC, COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
             """)
     List<Object[]> findDistinctAuthorsWithCounts();
 
@@ -121,8 +127,29 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """)
     List<Object[]> countPublicPostsByBlog(@Param("statuses") Collection<CurationStatus> statuses);
 
-    @Query("SELECT p FROM Post p JOIN FETCH p.blog b")
+    @Query("SELECT p FROM Post p JOIN FETCH p.blog b LEFT JOIN FETCH p.authorEntity a")
     List<Post> findAllWithBlog();
+
+    @Query("""
+            SELECT MIN(COALESCE(p.publishedAt, p.createdAt)), MAX(COALESCE(p.publishedAt, p.createdAt)), COUNT(p)
+            FROM Post p
+            WHERE p.authorEntity.id = :authorId
+              AND p.curationStatus IN :statuses
+            """)
+    List<Object[]> findPublicStatsForAuthor(@Param("authorId") Long authorId,
+                                            @Param("statuses") Collection<CurationStatus> statuses);
+
+    @Query("""
+            SELECT b.id, COUNT(p)
+            FROM Post p
+            JOIN p.blog b
+            WHERE p.authorEntity.id = :authorId
+              AND p.curationStatus IN :statuses
+            GROUP BY b.id
+            ORDER BY COUNT(p) DESC, b.name ASC
+            """)
+    List<Object[]> findPublicSourceCountsForAuthor(@Param("authorId") Long authorId,
+                                                   @Param("statuses") Collection<CurationStatus> statuses);
 
     long countByCurationStatus(CurationStatus status);
 }

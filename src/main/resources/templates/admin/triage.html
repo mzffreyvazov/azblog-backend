@@ -22,6 +22,9 @@
     <section class="sources-panel" aria-label="Mənbələr">
         <div class="sources-panel-head">
             <h2>Qeydiyyatlı Mənbələr</h2>
+            <form th:action="@{/admin/triage/refresh-metadata}" method="post">
+                <button type="submit" class="btn">Mövzu və müəllifləri yenilə</button>
+            </form>
         </div>
         <div class="sources-list">
             <div th:each="b : ${blogs}" class="source-row">
@@ -143,6 +146,30 @@
                      th:text="'Saxlanma səbəbi: ' + ${post.reviewReason}">Saxlanma səbəbi</div>
                 <h3 class="triage-title" th:text="${post.title}">Başlıq</h3>
                 <p class="triage-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
+                <div class="triage-topics-row">
+                    <span th:each="t : ${post.canonicalTopics}"
+                          class="triage-topic-pill"
+                          th:text="${t.nameAz}">Mövzu</span>
+                    <span th:if="${manualTopicPostIds.contains(post.id)}"
+                          class="triage-topic-manual">əl ilə</span>
+                    <details class="triage-topics-editor">
+                        <summary>Mövzuları redaktə et</summary>
+                        <form th:action="@{/admin/triage/{id}/topics(id=${post.id})}" method="post" class="triage-topics-form">
+                            <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
+                            <input type="hidden" name="returnAuthor" th:value="${activeAuthor}">
+                            <div class="triage-topic-grid">
+                                <label th:each="t : ${allTopics}" class="triage-topic-checkbox">
+                                    <input type="checkbox"
+                                           name="topicSlugs"
+                                           th:value="${t.slug}"
+                                           th:checked="${post.hasCanonicalTopic(t.slug)}">
+                                    <span th:text="${t.nameAz}">Mövzu</span>
+                                </label>
+                            </div>
+                            <button type="submit" class="btn">Mövzuları saxla</button>
+                        </form>
+                    </details>
+                </div>
                 <div class="triage-links">
                     <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
                        th:href="@{/posts/{id}(id=${post.id})}">Yerli oxucu nüsxəsinə bax</a>

@@ -1,0 +1,52 @@
+authors:
+  - display_name: "Əli Novruzov"
+    slug: "eli-novruzov"
+    aliases:
+      - "Ali Novruzov"
+      - "Eli Novruzov"
+      - "alinovruzov"
+
+  - display_name: "İlkin Hacıyev"
+    slug: "ilkin-haciyev"
+    aliases:
+      - "Ilkin Hajiyev"
+      - "ilkinhajiyev"
+
+  - display_name: "Araz Yusubov"
+    slug: "araz-yusubov"
+    aliases:
+      - "arazyusubov"
+
+  - display_name: "İlkin Hüseynli"
+    slug: "ilkin-huseynli"
+    aliases:
+      - "Ilkin Huseynli"
+
+  - display_name: "Elçin İmanov"
+    slug: "elcin-imanov"
+    aliases:
+      - "Elcin Imanov"
+      - "Elchin Imanov"
+      - "doktormann"
+      - "yaram-az"
+
+  - display_name: "Natiq Ədilov"
+    slug: "natiq-edilov"
+    aliases:
+      - "Natig Adilov"
+      - "Natiq Adilov"
+
+  - display_name: "Əhməd Muxtar"
+    slug: "ehmed-muxtar"
+    aliases:
+      - "Ahmed Muxtar"
+      - "Ahmad Mukhtar"
+      - "ahmedphoto"
+    external_links:
+      facebook: "https://www.facebook.com/profile.php?id=100063503772932"
+
+  - display_name: "BAİ Siyasi Araşdırmalar Qrupu"
+    slug: "bai-siyasi-arasdirmalar-qrupu"
+    aliases:
+      - "BAI Siyasi Araşdırmalar Qrupu"
+      - "BRI Political Research Group"

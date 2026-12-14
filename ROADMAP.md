@@ -11,10 +11,10 @@
 
 ---
 
-## Current State (Completed — Phase 1 Vertical Slice + Sprint 1)
+## Current State (Completed — Phase 1 Vertical Slice + Sprint 1 + Sprint 2)
 
-- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` via `compose.yaml`), Flyway (`V1`–`V4`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
-- **Packages (`com.azblog.azblog_backend`):** `blog`, `post`, `ingestion`, `media`, `triage`, `web`.
+- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` + `pg_trgm` via `compose.yaml`), Flyway (`V1`–`V5`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
+- **Packages (`com.azblog.azblog_backend`):** `author`, `blog`, `ingestion`, `media`, `post`, `topic`, `triage`, `web`.
 - **Working Ingestion Strategies:**
   - `RssIngestionStrategy` (ROME + Readability4J + `og:image`)
   - `WordPressApiIngestionStrategy` (`/wp-json/wp/v2/posts?_embed=1` + Yoast author/media + `exclude_url_patterns`)
@@ -28,11 +28,16 @@
 - **Working Editorial & Discovery UI:**
   - Per-source `requires_triage` (`false` = auto-publish all; `true` = auto-publish posts passing `NoteworthyEvaluator`, hold short/wire-clipping posts as `PENDING` in `/admin/triage` with `review_reason`).
   - Clean 4-item public navigation (`Hamısı`, `Aktiv`, `Arxiv`, `Müəlliflər və Mənbələr`) with dedicated `GET /authors` directory listing all sources and unique authors, `/?author=...` feed filtering, and clickable author/source links on reader pages.
-  - `/admin/triage` with searchable `Müəllif` filter dropdown (Azerbaijani diacritic folding) and per-post `Şəkilləri bərpa et` recovery (`POST /admin/triage/{id}/repair-media`), plus canonical author deduplication (`ContentExtractor.normalizeAuthor` & `resolveCanonicalAuthor`).
-- **Currently Onboarded Data (5 / 75 sources — 340 posts, 247 public, 93 triage, 230 mirrored bodies, 34 unique canonical authors, 399 stored local images):**
+  - `/admin/triage` with searchable `Müəllif` filter dropdown (Azerbaijani diacritic folding), inline canonical topic checkbox editor (`POST /admin/triage/{id}/topics`), and per-post `Şəkilləri bərpa et` recovery (`POST /admin/triage/{id}/repair-media`), plus canonical author deduplication (`ContentExtractor.normalizeAuthor` & `AuthorResolutionService`).
+- **Sprint 2 Discovery, Topics, Search & Unified Author Profiles:**
+  - Flyway `V5` (`topics`, `post_topics`, `authors`, `blogs.default_author_id`, `posts.author_id`, `pg_trgm`, `az_normalize(TEXT)`, GIN trigram & weighted `tsvector` indexes).
+  - 13 curated canonical Azerbaijani topics (`Siyasət`, `Cəmiyyət`, `İqtisadiyyat`, `Tarix`, `Ədəbiyyat`, `Mədəniyyət`, `Kino & Musiqi`, `Fəlsəfə`, `Təhsil`, `Media`, `Texnologiya`, `Fotoqrafiya`, `Fərdi esse`) populated by rule-based `TopicClassifier` on ingest and startup backfill (`495` assignments across `340/340` posts), with clickable topic pills on `/` and `/posts/{id}` and curator `MANUAL` overrides in `/admin/triage`.
+  - Upgraded PostgreSQL keyword search (`FeedQueryRepository`: `az_normalize` + `pg_trgm` `word_similarity` + weighted `tsvector`/`ts_rank_cd` + `LIKE`) across title, excerpt, `raw_text`, author/aliases, and canonical topics, with combined filters (`mode`, `source`, `topic`, `author`, `q`) and editorial pagination (`24` posts/page).
+  - Unified `authors` table seeded via `authors.yaml` (`AuthorSeeder` + `AuthorResolutionService` + `Sprint2BackfillRunner`) with dedicated `GET /authors/{slug}` profile pages (bio, active years, source badges, public external links, scoped topic filter, paginated writings; `private_contact_info` and `outreach_status` never exposed publicly).
+- **Currently Onboarded Data (5 / 75 sources — 340 posts, 247 public, 93 triage, 230 mirrored bodies, 36 unified authors [33 public + 3 pre-seeded backlog], 495 topic assignments, 400 stored local images):**
   1. **Baku Research Institute** (`WORDPRESS_API`, `ACTIVE`, `EXTERNAL_LINK`) — **100** posts (`100` public, `23` unique authors; live hotlinks kept).
   2. **Əli Novruzov** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **155** posts (`75` public, `80` in triage, `155` mirrored, `1` author, `46` stored / `53` failed images).
-  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **28** posts (`25` public, `3` in triage, `28` mirrored, `8` unique authors, `22` stored / `6` failed images).
+  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **28** posts (`25` public, `3` in triage, `28` mirrored, `8` unique authors, `23` stored / `7` failed images).
   4. **İlkin Hacıyev** (`BLOGGER_ATOM` + `archive_backfill: true`, `DORMANT_LIVE`, hybrid pre-2015 mirror) — **17** posts (`13` public, `4` in triage, `16` mirrored, `1` author, `39` stored / `0` failed images).
   5. **Araz Yusubov** (`WORDPRESS_COM_API`, `ACTIVE`, hybrid pre-2015 mirror) — **40** posts (`34` public, `6` in triage, `31` pre-2015 mirrored, `1` author, `292` stored / `0` failed images).
 
@@ -48,7 +53,7 @@
    - [x] Stopped stripping meaningful content `<img>` tags on archived/mirrored blogs; resolved Wayback images via `im_` plus Photon-unwrapping, query-stripping, and CDX prefix fallback across years (while skipping tracking pixels, favicons, and `gravatar.com/blavatar`).
    - [x] Downloaded & cached images locally under `./data/media` served via `GET /media/{sha256}.{ext}` (`LocalFileMediaStorage` + `MediaController`).
    - [x] Updated `MarkdownRendererService` safelist + CSS to allow `/media/...` `<img>` tags with responsive editorial `<figure>`/`<figcaption>` styling (`max-height: 520px`), stripped legacy gallery artifacts, and normalized all-bold text.
-   - [x] Backfilled & preserved media for archived/pre-2015 sites (`Əli Novruzov`: 46 stored; `Rasional`: 22 stored; `İlkin Hacıyev`: 39 stored; `Araz Yusubov`: 292 stored; active post-2015 `Baku Research Institute` intentionally kept on live hotlinks) and added per-post **Şəkilləri bərpa et** recovery in `/admin/triage`.
+   - [x] Backfilled & preserved media for archived/pre-2015 sites (`Əli Novruzov`: 46 stored; `Rasional`: 23 stored; `İlkin Hacıyev`: 39 stored; `Araz Yusubov`: 292 stored; active post-2015 `Baku Research Institute` intentionally kept on live hotlinks) and added per-post **Şəkilləri bərpa et** recovery in `/admin/triage`.
 2. **Additional Ingestion Strategies for Backlog Blogs — ✅ Done:**
    - [x] `BloggerAtomIngestionStrategy` (`BLOGGER_ATOM`): paginated Blogger JSON feed (`/feeds/posts/default?alt=json&max-results=150&start-index=1`).
    - [x] `WordPressComApiIngestionStrategy` (`WORDPRESS_COM_API`): `https://public-api.wordpress.com/rest/v1.1/sites/{host}/posts/?number=100`.
@@ -64,27 +69,27 @@
 
 ---
 
-### Sprint 2 — Coherent Tagging/Search, Unified Author Profiles & Feed Pagination
+### Sprint 2 — Coherent Tagging/Search, Unified Author Profiles & Feed Pagination ✅ Completed
 *Goal: Ground the database for clean discovery across 15+ blogs and hundreds/thousands of posts.*
 
-1. **Coherent Canonical Topic / Tagging System:**
-   - Flyway migration creating `topics` (`id`, `slug`, `name_az`, `description`, `display_order`) and `post_topics` (`post_id`, `topic_id`, `source`: `RULE` / `MANUAL` / `LLM`), keeping scraped `posts.tags` as raw provenance.
-   - Define an initial curated Azerbaijani topic taxonomy (e.g., *Siyasət, Tarix, Ədəbiyyat, İqtisadiyyat, Cəmiyyət, Mədəniyyət, Fəlsəfə, Təhsil, Media, Kino & Musiqi, Fotoqrafiya, Fərdi esse*).
-   - Implement rule-based tag/keyword mapper (`TopicClassifier`) that assigns canonical topics automatically on ingest + allows quick topic editing inside `/admin/triage`.
-   - Add topic filter bar/pills on `/` and clickable topic chips on `/posts/{id}`.
-2. **Upgraded Keyword Search (Phase 1.5 before pgvector):**
-   - Enable PostgreSQL `pg_trgm` / weighted `tsvector` + `ILIKE` search across `title`, `excerpt`, `raw_text`, author name, and canonical topics, with relevance ranking and combined filters (`mode`, `source`, `topic`, `author`, `q`).
-3. **Unified Author Profiles (`authors` & `/authors/{slug}`):**
-   - *(Note: A baseline `/authors` directory + `/?author=...` filter + clickable reader links are already live from Sprint 1; Sprint 2 upgrades them into dedicated database-backed author entities.)*
-   - Flyway migration creating `authors` (`id`, `display_name`, `slug`, `aliases TEXT[]`, `bio`, `avatar_url`, `external_links JSONB`, `private_contact_info JSONB`, `outreach_status`) and linking `posts.author_id` / `blogs.default_author_id`.
-   - Automatically resolve authors across multiple domains (e.g., Elçin İmanov across `yaram-az.blogspot.com` + `doktormann.wordpress.com`; Natiq Ədilov across both domains; İlkin Hüseynli across `Rasional` + `BRI`).
-   - Build clean editorial author profile page `GET /authors/{slug}` displaying bio, external profile links (e.g., Əhməd Muxtar's Facebook), and all their writings across sites.
-4. **Homepage Pagination:**
-   - Add clean editorial pagination (`?page=1`, `?page=2`, e.g., 24 or 30 posts/page) preserving all active filters (`mode`, `source`, `topic`, `q`).
+1. **Coherent Canonical Topic / Tagging System — ✅ Done:**
+   - [x] Flyway migration (`V5`) creating `topics` (`id`, `slug`, `name_az`, `description`, `display_order`) and `post_topics` (`post_id`, `topic_id`, `source`: `RULE` / `MANUAL` / `LLM`), keeping scraped `posts.tags` as raw provenance.
+   - [x] Seeded 13 curated Azerbaijani canonical topics (*Siyasət, Cəmiyyət, İqtisadiyyat, Tarix, Ədəbiyyat, Mədəniyyət, Kino & Musiqi, Fəlsəfə, Təhsil, Media, Texnologiya, Fotoqrafiya, Fərdi esse*).
+   - [x] Implemented deterministic rule-based `TopicClassifier` + `TopicService` assigning topics automatically on ingest and startup backfill (`495` assignments across all `340` posts) + manual checkbox overrides in `/admin/triage` (`POST /admin/triage/{id}/topics`) preserved across re-classification.
+   - [x] Added topic filter pills on `/` and clickable topic chips on `/posts/{id}`.
+2. **Upgraded Keyword Search (Phase 1.5 before pgvector) — ✅ Done:**
+   - [x] Enabled PostgreSQL `pg_trgm` + `IMMUTABLE az_normalize(TEXT)` + GIN trigram (`idx_posts_title_trgm`) and weighted `tsvector` (`idx_posts_fts`) indexes in `V5`.
+   - [x] Implemented `FeedQueryRepository` combining `az_normalize`, `word_similarity`, `ts_rank_cd`, and `LIKE` across `title`, `excerpt`, `raw_text`, author name/aliases, and canonical topics, with relevance ranking and combined filters (`mode`, `source`, `topic`, `author`, `q`).
+3. **Unified Author Profiles (`authors` & `/authors/{slug}`) — ✅ Done:**
+   - [x] Flyway `V5` created `authors` (`id`, `display_name`, `slug`, `aliases TEXT[]`, `bio`, `avatar_url`, `external_links JSONB`, `private_contact_info JSONB`, `outreach_status`) and linked `posts.author_id` (`331/340` posts; `9` generic `briadmin` institutional posts cleanly fall back to `Baku Research Institute`) / `blogs.default_author_id`.
+   - [x] Seeded cross-domain aliases & external links from `authors.yaml` (`AuthorSeeder`) and wired automatic cross-domain resolution (`AuthorResolutionService`, `Sprint2BackfillRunner`) across spelling/transliteration variants.
+   - [x] Built `GET /authors/{slug}` editorial profile page (`authors/profile.html`) displaying bio, active years, source badges, public external links (e.g., Əhməd Muxtar's Facebook), scoped topic filters, and paginated writings across sites without exposing private contact fields.
+4. **Homepage Pagination — ✅ Done:**
+   - [x] Added `FeedPage` & editorial pagination (`?page=1`, `?page=2`, `24` posts/page) on `/` and `/authors/{slug}`, preserving all active filters (`mode`, `source`, `topic`, `author`, `q`).
 
 **Definition of Done (Sprint 2):**
-- Homepage supports pagination + filtering by mode, source, canonical topic, author, and fast keyword search.
-- Multi-blog authors have unified `/authors/{slug}` pages showing all their posts across websites.
+- [x] Homepage supports pagination (`24` posts/page) + filtering by mode, source, canonical topic, author, and fast diacritic-insensitive/fuzzy PostgreSQL keyword search (`34/34` tests passing).
+- [x] Multi-blog authors have unified `/authors/{slug}` pages showing all their posts across websites (`36` unified `authors` records: `33` public + `3` pre-seeded backlog).
 
 ---
 
@@ -124,6 +129,6 @@
 
 ## How to Continue in a New Chat Window
 
-Copy and paste a prompt like this to start **Sprint 2** cleanly:
+Copy and paste a prompt like this to start **Sprint 3** cleanly:
 
-> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 is complete; let's implement **Sprint 2** step by step (canonical `topics`/`post_topics` taxonomy + rule classifier, upgraded PostgreSQL keyword search with combined filters, unified `authors` table + `/authors/{slug}` profiles, and homepage pagination)."*
+> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 and Sprint 2 are complete; let's implement **Sprint 3** step by step (onboard ~12 more sources from `SOURCES_BACKLOG.md` to reach 15+ blogs, build the admin-only author contact/multi-author roster discovery scanner, and harden Spring Security + Docker/HTTPS production deployment)."*
