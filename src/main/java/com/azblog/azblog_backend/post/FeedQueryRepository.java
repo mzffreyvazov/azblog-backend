@@ -15,7 +15,7 @@ import java.util.List;
 @Repository
 public class FeedQueryRepository {
 
-    private static final String IS_MIRRORED_SQL = """
+    public static final String IS_MIRRORED_SQL = """
             (b.hosting_mode = 'ARCHIVED_MIRROR'
              OR (ab.post_id IS NOT NULL AND (
                  p.wayback_url IS NOT NULL

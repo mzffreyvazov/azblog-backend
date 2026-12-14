@@ -48,6 +48,29 @@ public class MarkdownRendererService {
     }
 
     public String renderSafeHtml(String markdown) {
+        return renderSafeHtml(markdown, null);
+    }
+
+    /**
+     * Returns every absolute http(s) link target found in the Markdown body (document order, with duplicates).
+     */
+    public List<String> extractHttpLinks(String markdown) {
+        if (markdown == null || markdown.isBlank()) {
+            return List.of();
+        }
+        Document doc = Jsoup.parseBodyFragment(renderer.render(parser.parse(markdown)));
+        List<String> links = new java.util.ArrayList<>();
+        for (Element a : doc.select("a[href]")) {
+            String href = a.attr("href").trim();
+            String lower = href.toLowerCase(java.util.Locale.ROOT);
+            if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                links.add(href);
+            }
+        }
+        return links;
+    }
+
+    public String renderSafeHtml(String markdown, java.util.function.Function<String, LinkRewrite> linkRewriter) {
         if (markdown == null || markdown.isBlank()) {
             return "";
         }
@@ -60,6 +83,26 @@ public class MarkdownRendererService {
         doc.outputSettings().prettyPrint(false);
 
         doc.select("a[href]").forEach(link -> {
+            LinkRewrite rewrite = linkRewriter != null ? linkRewriter.apply(link.attr("href").trim()) : null;
+            if (rewrite != null && rewrite.internal()) {
+                link.attr("href", rewrite.href());
+                link.removeAttr("target");
+                link.removeAttr("rel");
+                link.addClass("link-internal");
+                if (rewrite.title() != null) {
+                    link.attr("title", rewrite.title());
+                }
+                return;
+            }
+            if (rewrite != null) {
+                link.attr("href", rewrite.href());
+                if (rewrite.title() != null) {
+                    link.attr("title", rewrite.title());
+                }
+                if (rewrite.cssClass() != null) {
+                    link.addClass(rewrite.cssClass());
+                }
+            }
             link.attr("target", "_blank");
             link.attr("rel", "noopener noreferrer");
         });

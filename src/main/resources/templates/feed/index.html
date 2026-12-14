@@ -74,14 +74,16 @@
            class="page-link">← Əvvəlki</a>
         <span th:if="${!feedPage.hasPrevious()}" class="page-link is-disabled">← Əvvəlki</span>
 
+        <span class="page-status" th:text="'Səhifə ' + ${feedPage.page()} + ' / ' + ${feedPage.totalPages()}">Səhifə 1 / 2</span>
+
         <th:block th:each="p : ${feedPage.pageNumbers()}">
-            <span th:if="${p == null}" class="page-ellipsis">…</span>
+            <span th:if="${p == null}" class="page-ellipsis page-num">…</span>
             <a th:if="${p != null and p != feedPage.page()}"
                th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, topic=${activeTopic != '' ? activeTopic : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null}, page=${p > 1 ? p : null})}"
-               class="page-link"
+               class="page-link page-num"
                th:text="${p}">1</a>
             <span th:if="${p != null and p == feedPage.page()}"
-                  class="page-link is-active"
+                  class="page-link is-active page-num"
                   aria-current="page"
                   th:text="${p}">1</span>
         </th:block>

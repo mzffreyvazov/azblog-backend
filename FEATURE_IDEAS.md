@@ -99,7 +99,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 7. Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue — ⏳ Planned (Sprint 3)
+## 7. Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue — ✅ Implemented (Sprint 3)
 
 ### Idea
 - **Preserve blogosphere interconnectedness:** Many Azerbaijani blog posts link directly to earlier posts on the same blog or to essays on other blogs in our archive. On `azblog`, those links currently point to original (often defunct) external URLs instead of keeping the reader inside the archive.
@@ -124,7 +124,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 8. Mobile-First Reading & Discovery Experience — ⏳ Planned (Sprint 3)
+## 8. Mobile-First Reading & Discovery Experience — ✅ Implemented (Sprint 3; CSS + header toggle, needs real-device QA)
 
 ### Idea
 - Most Azerbaijani readers will discover and open `azblog` links from Telegram, Facebook, and X on their phones, so the public catalog and archival reader must feel like a polished mobile reading app rather than a shrunk desktop layout.
@@ -153,3 +153,20 @@ A living roadmap for product ideas, editorial policies, and technical design dec
   - `user_post_interactions` (`user_id REFERENCES users(id)`, `post_id REFERENCES posts(id)`, `is_read BOOLEAN`, `read_at TIMESTAMPTZ`, `is_liked BOOLEAN`, `liked_at TIMESTAMPTZ`, `is_bookmarked BOOLEAN`, `PRIMARY KEY (user_id, post_id)`).
 - **Zero-to-account migration:** When a visitor signs up, optionally import their existing `localStorage` `read_history` into `user_post_interactions` so nothing is lost.
 - **UI & Endpoints:** Lightweight toggle buttons (`Oxundu` / `Bəyən`) on post cards and `/posts/{id}`, plus a personal `/me` (or `/library`) view for read/liked/saved posts.
+
+---
+
+## 10. Admin Tag & Topic Editing on Published Posts — 🚧 Partially Implemented (Canonical topics in `/admin/triage`; full inline & raw-tag editing planned in Sprint 3)
+
+### Idea
+- Even after a post is published (or auto-published), curators frequently spot missing, misclassified, or noisy tags while reading the live site and need a fast way to fix them without re-ingesting.
+- **Current state:** Canonical topics can already be changed on published posts via `/admin/triage?status=PUBLISHED` (*"Dərc edilənlər"* → *"Mövzuları redaktə et"*, saved as `MANUAL` overrides).
+- **Planned enhancements:**
+  - **Direct inline editing on `/posts/{id}` (admin-only):** When signed in as an admin, show a discreet *"Mövzu və teqləri redaktə et"* control right on the published post page (and/or card) so the curator can update canonical topics and raw tags in place without hunting through `/admin/triage`.
+  - **Raw `posts.tags` editing:** Allow adding, renaming, or removing individual scraped `posts.tags` entries (e.g., removing noisy tags like `"Bütün yazılar"` or fixing typos) in addition to canonical `topics`.
+  - **Searchable `/admin/triage`:** Add a title/keyword search filter to `/admin/triage` (especially useful under *Dərc edilənlər* / *Seçilmişlər* once there are hundreds or thousands of published posts) and optional bulk topic/tag editing.
+
+### Implementation Sketch
+- Add `POST /admin/posts/{id}/tags` (updating `posts.tags` and/or canonical `post_topics` with `MANUAL` source, redirecting back to `returnUrl` such as `/posts/{id}` or `/admin/triage`).
+- Conditionally render the inline admin edit drawer on `post/reader.html` only when authenticated with `ROLE_ADMIN` (once Spring Security is enabled in Sprint 3).
+- Add a `?q=` search parameter to `GET /admin/triage` so curators can immediately pull up any published post to adjust its tags, topics, or curation status.

@@ -78,6 +78,15 @@
             <span class="reader-raw-tags-label">Orijinal teqlər:</span>
             <span th:each="tag : ${post.tagList}" class="tag-chip" th:text="${tag}">teq</span>
         </div>
+        <section th:if="${backlinks != null and !backlinks.isEmpty()}" class="reader-backlinks" aria-label="Bu yazıya istinad edənlər">
+            <h2 class="reader-backlinks-title">Bu yazıya istinad edənlər</h2>
+            <ul class="reader-backlinks-list">
+                <li th:each="bl : ${backlinks}">
+                    <a th:href="@{/posts/{id}(id=${bl.postId})}" th:text="${bl.title}">Başlıq</a>
+                    <span class="reader-backlinks-meta" th:text="' — ' + ${bl.author}">— Müəllif</span>
+                </li>
+            </ul>
+        </section>
     </article>
 </main>
 

@@ -25,6 +25,12 @@
             <form th:action="@{/admin/triage/refresh-metadata}" method="post">
                 <button type="submit" class="btn">Mövzu və müəllifləri yenilə</button>
             </form>
+            <form th:action="@{/admin/links/resolve}" method="post">
+                <button type="submit" class="btn">Daxili keçidləri yenilə</button>
+            </form>
+            <form th:action="@{/admin/links/check-external}" method="post">
+                <button type="submit" class="btn">Ölü keçidləri yoxla (Wayback)</button>
+            </form>
         </div>
         <div class="sources-list">
             <div th:each="b : ${blogs}" class="source-row">

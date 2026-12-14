@@ -3,6 +3,8 @@ package com.azblog.azblog_backend.web;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.ingestion.IngestionOrchestrator;
 import com.azblog.azblog_backend.ingestion.IngestionResult;
+import com.azblog.azblog_backend.link.ExternalLinkCheckService;
+import com.azblog.azblog_backend.link.PostLinkService;
 import com.azblog.azblog_backend.media.MediaBackfillService;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
@@ -33,13 +35,19 @@ public class AdminTriageController {
     private final MediaBackfillService mediaBackfillService;
     private final TopicService topicService;
     private final AzDateFormatter azDateFormatter;
+    private final PostLinkService postLinkService;
+    private final ExternalLinkCheckService externalLinkCheckService;
 
     public AdminTriageController(TriageService triageService,
                                  BlogRepository blogRepository,
                                  IngestionOrchestrator ingestionOrchestrator,
                                  MediaBackfillService mediaBackfillService,
                                  TopicService topicService,
-                                 AzDateFormatter azDateFormatter) {
+                                 AzDateFormatter azDateFormatter,
+                                 PostLinkService postLinkService,
+                                 ExternalLinkCheckService externalLinkCheckService) {
+        this.postLinkService = postLinkService;
+        this.externalLinkCheckService = externalLinkCheckService;
         this.triageService = triageService;
         this.blogRepository = blogRepository;
         this.ingestionOrchestrator = ingestionOrchestrator;
@@ -77,6 +85,7 @@ public class AdminTriageController {
     @PostMapping("/ingest-all")
     public String ingestAll(RedirectAttributes redirectAttributes) {
         List<IngestionResult> results = ingestionOrchestrator.ingestAll();
+        postLinkService.resolveAll();
         String summary = results.stream()
                 .map(r -> r.isSuccess()
                         ? String.format("%s: +%d yeni (oxundu: %d)", r.blogName(), r.savedCount(), r.fetchedCount())
@@ -99,11 +108,30 @@ public class AdminTriageController {
         } else {
             result = ingestionOrchestrator.ingestBlog(blogId);
         }
+        postLinkService.resolveAll();
         String msg = result.isSuccess()
                 ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d).",
                         result.blogName(), result.savedCount(), result.fetchedCount(), result.skippedDuplicateCount())
                 : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
         redirectAttributes.addFlashAttribute("flashMessage", msg);
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/links/resolve")
+    public String resolveLinks(RedirectAttributes redirectAttributes) {
+        PostLinkService.ResolveSummary s = postLinkService.resolveAll();
+        redirectAttributes.addFlashAttribute("flashMessage", String.format(
+                "Keçidlər yeniləndi: %d yazı, %d keçid, %d-i daxili (azblog).", s.posts(), s.links(), s.internal()));
+        return "redirect:/admin/triage";
+    }
+
+    @PostMapping("/links/check-external")
+    public String checkExternalLinks(@RequestParam(name = "limit", defaultValue = "200") int limit,
+                                     RedirectAttributes redirectAttributes) {
+        ExternalLinkCheckService.CheckSummary s = externalLinkCheckService.checkPending(Math.max(1, Math.min(limit, 2000)));
+        redirectAttributes.addFlashAttribute("flashMessage", String.format(
+                "Xarici keçidlər yoxlandı: %d yoxlandı, %d işləkdir, %d daxiliyə yüksəldildi, %d Wayback ilə bərpa edildi, %d arxivsiz ölü, %d keçildi.",
+                s.checked(), s.live(), s.upgradedInternal(), s.rescued(), s.deadUnarchived(), s.skipped()));
         return "redirect:/admin/triage";
     }
 

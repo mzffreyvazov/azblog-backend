@@ -1,12 +1,15 @@
 package com.azblog.azblog_backend.ingestion;
 
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -25,6 +28,7 @@ public final class UrlNormalizer {
     );
 
     private static final Pattern NON_ALNUM_UNICODE = Pattern.compile("[^\\p{L}\\p{Nd}]+");
+    private static final Pattern DOUBLE_ENCODED_HEX = Pattern.compile("%25([0-9A-Fa-f]{2})");
 
     private UrlNormalizer() {
     }
@@ -34,7 +38,7 @@ public final class UrlNormalizer {
             return rawUrl;
         }
         try {
-            URI uri = URI.create(rawUrl.trim());
+            URI uri = parseLenientUri(rawUrl.trim());
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
             String host = uri.getHost() != null ? canonicalizeHost(uri.getHost()) : null;
             if (host == null) {
@@ -49,8 +53,7 @@ public final class UrlNormalizer {
                 path = "/";
             }
             String query = filterQuery(uri.getRawQuery());
-            URI normalized = new URI(scheme, uri.getRawUserInfo(), host, port, path, query, null);
-            return normalized.toString();
+            return assembleUri(scheme, uri.getRawUserInfo(), host, port, path, query);
         } catch (Exception e) {
             return rawUrl.trim();
         }
@@ -62,22 +65,26 @@ public final class UrlNormalizer {
             return normalized;
         }
         try {
-            URI base = URI.create(blogBaseUrl.trim());
-            URI target = URI.create(normalized);
+            URI base = parseLenientUri(blogBaseUrl.trim());
+            URI target = parseLenientUri(normalized);
             String baseScheme = base.getScheme();
             String baseHost = base.getHost() != null ? canonicalizeHost(base.getHost()) : null;
             String targetHost = target.getHost() != null ? canonicalizeHost(target.getHost()) : null;
             if (baseScheme != null && targetHost != null && baseHost != null
                     && stripWww(targetHost).equalsIgnoreCase(stripWww(baseHost))) {
-                return new URI(
-                        baseScheme.toLowerCase(Locale.ROOT),
+                String scheme = baseScheme.toLowerCase(Locale.ROOT);
+                int port = target.getPort();
+                if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) {
+                    port = -1;
+                }
+                return assembleUri(
+                        scheme,
                         target.getRawUserInfo(),
                         baseHost,
-                        target.getPort(),
+                        port,
                         target.getRawPath(),
-                        target.getRawQuery(),
-                        null
-                ).toString();
+                        target.getRawQuery()
+                );
             }
             return normalized;
         } catch (Exception e) {
@@ -91,18 +98,76 @@ public final class UrlNormalizer {
         }
         String normalized = normalize(rawUrl);
         try {
-            URI uri = URI.create(normalized);
+            URI uri = parseLenientUri(normalized);
             String host = uri.getHost() != null ? stripWww(canonicalizeHost(uri.getHost())) : "";
             String path = uri.getRawPath();
             if (path == null || path.isEmpty()) {
                 path = "/";
-            } else if (path.length() > 1 && path.endsWith("/")) {
-                path = path.substring(0, path.length() - 1);
+            } else {
+                path = decodePathForKey(path);
+                if (path.length() > 1 && path.endsWith("/")) {
+                    path = path.substring(0, path.length() - 1);
+                }
             }
             String query = uri.getRawQuery();
             return host + path + (query != null && !query.isBlank() ? "?" + query : "");
         } catch (Exception e) {
             return normalized.toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /**
+     * Builds a URI string directly from already-encoded components so Java's multi-arg
+     * {@link URI} constructor never double-encodes existing {@code %XX} escape sequences.
+     */
+    private static String assembleUri(String scheme, String rawUserInfo, String host, int port,
+                                      String rawPath, String rawQuery) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(scheme).append("://");
+        if (rawUserInfo != null && !rawUserInfo.isEmpty()) {
+            sb.append(rawUserInfo).append('@');
+        }
+        sb.append(host);
+        if (port >= 0) {
+            sb.append(':').append(port);
+        }
+        if (rawPath == null || rawPath.isEmpty()) {
+            sb.append('/');
+        } else {
+            if (!rawPath.startsWith("/")) {
+                sb.append('/');
+            }
+            sb.append(rawPath);
+        }
+        if (rawQuery != null && !rawQuery.isBlank()) {
+            sb.append('?').append(rawQuery);
+        }
+        return sb.toString();
+    }
+
+    private static URI parseLenientUri(String url) {
+        try {
+            return URI.create(url);
+        } catch (IllegalArgumentException e) {
+            return URI.create(url.replace(" ", "%20"));
+        }
+    }
+
+    private static String decodePathForKey(String rawPath) {
+        String collapsed = rawPath;
+        for (int i = 0; i < 3; i++) {
+            Matcher m = DOUBLE_ENCODED_HEX.matcher(collapsed);
+            String next = m.replaceAll("%$1");
+            if (next.equals(collapsed)) {
+                break;
+            }
+            collapsed = next;
+        }
+        try {
+            // Preserve literal '+' characters (URLDecoder treats '+' as space for query strings)
+            return URLDecoder.decode(collapsed.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return collapsed;
         }
     }
 

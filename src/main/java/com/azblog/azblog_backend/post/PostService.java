@@ -5,6 +5,8 @@ import com.azblog.azblog_backend.author.AuthorRepository;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.link.PostLinkRepository;
+import com.azblog.azblog_backend.link.PostLinkService;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,8 @@ public class PostService {
     private final FeedQueryRepository feedQueryRepository;
     private final AuthorRepository authorRepository;
     private final TopicService topicService;
+    private final PostLinkService postLinkService;
+    private final PostLinkRepository postLinkRepository;
 
     public PostService(PostRepository postRepository,
                        BlogRepository blogRepository,
@@ -49,7 +53,11 @@ public class PostService {
                        MarkdownRendererService markdownRendererService,
                        FeedQueryRepository feedQueryRepository,
                        AuthorRepository authorRepository,
-                       TopicService topicService) {
+                       TopicService topicService,
+                       PostLinkService postLinkService,
+                       PostLinkRepository postLinkRepository) {
+        this.postLinkService = postLinkService;
+        this.postLinkRepository = postLinkRepository;
         this.postRepository = postRepository;
         this.blogRepository = blogRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -254,12 +262,12 @@ public class PostService {
             post.setEffectiveHostingMode(effectiveMode);
             post.setCanonicalTopics(topicService.getTopicsForPost(postId));
             if (effectiveMode != HostingMode.ARCHIVED_MIRROR) {
-                return new ArchivedPostView(post, null, "");
+                return new ArchivedPostView(post, null, "", List.of());
             }
             String renderedHtml = body != null
-                    ? markdownRendererService.renderSafeHtml(body.getBodyMarkdown())
+                    ? markdownRendererService.renderSafeHtml(body.getBodyMarkdown(), postLinkService.rewriterFor(postId))
                     : "";
-            return new ArchivedPostView(post, body, renderedHtml);
+            return new ArchivedPostView(post, body, renderedHtml, postLinkRepository.findBacklinks(postId, 20));
         });
     }
 
@@ -302,6 +310,7 @@ public class PostService {
     ) {
     }
 
-    public record ArchivedPostView(Post post, ArchivedBody archivedBody, String renderedHtml) {
+    public record ArchivedPostView(Post post, ArchivedBody archivedBody, String renderedHtml,
+                                   List<PostLinkRepository.Backlink> backlinks) {
     }
 }

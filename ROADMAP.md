@@ -106,8 +106,9 @@
    - Add a `post_links` table and render-time link rewriting in `MarkdownRendererService` (preserving original Markdown as provenance).
    - **Internal interconnectedness:** Resolve `<a href>` targets (including unwrapped Wayback URLs) against ingested `posts.canonical_url` via `UrlNormalizer.dedupKey` and route matching links directly to internal `/posts/{id}` pages (same tab) and blog homepages to `/?source={slug}`, enabling optional cross-post backlinks.
    - **Dead-link Wayback rescue:** Add an admin-triggered/background external link checker that probes outbound URLs (e.g., dead links like `https://azlogos.eu/yayi-olmayan-il/` in `/posts/177`) and rewrites broken links to their nearest Wayback Machine snapshot (`https://web.archive.org/web/{timestamp}/{url}`) with a subtle archival indicator.
-4. **Mobile UX, Security & Production Deployment Hardening:**
+4. **Mobile UX, Admin Editing, Security & Production Deployment Hardening:**
    - **Mobile-first responsive polish:** Optimize header/navigation (collapsible mobile menu + search bar), topic/source filter chips (horizontal scroll/wrap), feed cards, author profiles, reader typography/images, pagination, and `/admin/triage` touch targets for comfortable reading and curation on phones (`360px`–`430px` viewports).
+   - **Admin tag & topic editing on published posts (see `FEATURE_IDEAS.md` §10):** Add an admin-only inline tag/topic editor directly on `/posts/{id}`, support editing raw `posts.tags` alongside canonical topics, and add keyword search (`?q=`) in `/admin/triage` to quickly locate published posts.
    - Protect `/admin/**` with Spring Security form login / HTTP Basic (credentials via env vars `ADMIN_USER` / `ADMIN_PASSWORD`), keeping `/`, `/posts/**`, `/authors/**`, `/media/**`, and `/css/**` public.
    - Add production `Dockerfile` (multi-stage Maven build + JRE 21 slim) and `compose.prod.yaml` (app + `pgvector/pg17` + Caddy for automatic TLS/HTTPS + persistent volume or Cloudflare R2 for `/media`).
    - Add custom 404/error editorial pages, Open Graph meta tags for clean link sharing, and basic database backup script.

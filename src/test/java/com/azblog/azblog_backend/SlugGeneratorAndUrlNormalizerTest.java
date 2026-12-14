@@ -51,4 +51,16 @@ class SlugGeneratorAndUrlNormalizerTest {
         assertThat(UrlNormalizer.titleDateKey("Şəhərdə bir gün!", dt))
                 .isEqualTo("şəhərdəbirgün|2011-05-10");
     }
+
+    @Test
+    void urlNormalizerDoesNotDoubleEncodePercentEscapes() {
+        String encoded = "https://rasional.org/columns/niy%C9%99-t%C9%99hqir-ifad%C9%99-azadligidir/";
+        String lowerEncoded = "https://rasional.org/columns/niy%c9%99-t%c9%99hqir-ifad%c9%99-azadligidir/";
+        String decoded = "https://rasional.org/columns/niyə-təhqir-ifadə-azadligidir/";
+
+        assertThat(UrlNormalizer.normalize(encoded)).isEqualTo(encoded);
+        assertThat(UrlNormalizer.normalizeForBlog(encoded, "https://rasional.org/")).isEqualTo(encoded);
+        assertThat(UrlNormalizer.dedupKey(encoded)).isEqualTo(UrlNormalizer.dedupKey(lowerEncoded));
+        assertThat(UrlNormalizer.dedupKey(encoded)).isEqualTo(UrlNormalizer.dedupKey(decoded));
+    }
 }

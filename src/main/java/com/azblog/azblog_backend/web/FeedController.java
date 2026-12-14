@@ -173,6 +173,7 @@ public class FeedController {
         model.addAttribute("post", post);
         model.addAttribute("archivedBody", view.archivedBody());
         model.addAttribute("renderedHtml", view.renderedHtml());
+        model.addAttribute("backlinks", view.backlinks());
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "archive");
         model.addAttribute("activeSource", "");
