@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.ingestion;
 
+import com.azblog.azblog_backend.media.VideoEmbed;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ public class NoteworthyEvaluator {
     private static final int STRONG_WORD_COUNT = 220;
     private static final int LONG_ESSAY_WORD_COUNT = 400;
     private static final int MIN_WORTHY_WORDS = 150;
+    private static final int MIN_VIDEO_COMMENTARY_WORDS = 60;
 
     private static final Pattern NEWS_WIRE_OPENING = Pattern.compile(
             "(verdiyi xəbərə görə|xəbər verir|apa-nın|lent\\.az|day\\.az|trend\\.az|reuters|mətbuat xidməti|məlumatına görə)",
@@ -39,6 +41,7 @@ public class NoteworthyEvaluator {
 
         int paragraphs = countParagraphs(bodyMarkdown, text);
         boolean hasEssayTag = hasMatchingEssayTag(tags);
+        int videoCount = VideoEmbed.countInMarkdown(bodyMarkdown);
 
         int qualityScore = 0;
         if (wordCount >= LONG_ESSAY_WORD_COUNT) {
@@ -47,6 +50,10 @@ public class NoteworthyEvaluator {
             qualityScore += 2;
         } else if (wordCount >= MIN_WORTHY_WORDS) {
             qualityScore += 1;
+        }
+
+        if (videoCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS) {
+            qualityScore += 2;
         }
 
         if (paragraphs >= 4) {
@@ -61,13 +68,16 @@ public class NoteworthyEvaluator {
             qualityScore -= 2;
         }
 
-        boolean worthyToAutoPublish = wordCount >= MIN_WORTHY_WORDS && qualityScore >= 3;
+        boolean worthyToAutoPublish = (wordCount >= MIN_WORTHY_WORDS && qualityScore >= 3)
+                || (videoCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS && qualityScore >= 2);
         if (worthyToAutoPublish) {
             return new Evaluation(false, null);
         }
 
         List<String> flagReasons = new ArrayList<>();
-        if (wordCount < MIN_WORTHY_WORDS) {
+        if (videoCount > 0 && wordCount < MIN_WORTHY_WORDS) {
+            flagReasons.add("Video yazı (" + wordCount + " söz · " + videoCount + " video)");
+        } else if (wordCount < MIN_WORTHY_WORDS) {
             flagReasons.add("Qısa yazı (" + wordCount + " söz)");
         } else {
             flagReasons.add("Orta həcmli (" + wordCount + " söz)");

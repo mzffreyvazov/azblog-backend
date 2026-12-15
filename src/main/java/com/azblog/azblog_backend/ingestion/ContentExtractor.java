@@ -1,6 +1,7 @@
 package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.blog.ExtractionConfig;
+import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.media.WaybackUrlResolver;
 import com.vladsch.flexmark.ast.Image;
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
@@ -56,6 +57,10 @@ public class ContentExtractor {
             ".*\\.(?:jpg|jpeg|png|gif|webp|avif)(?:\\?.*)?$",
             Pattern.CASE_INSENSITIVE
     );
+    private static final String VIDEO_TOKEN_PREFIX = "AZBLOGVIDEOTOKEN";
+    private static final Pattern VIDEO_TOKEN_PATTERN = Pattern.compile(
+            "AZBLOGVIDEOTOKEN:(youtube|vimeo|dailymotion):([A-Za-z0-9_\\\\-]{5,32}):AZBLOGVIDEOTOKEN"
+    );
 
     private final FlexmarkHtmlConverter htmlToMdConverter;
     private final Parser markdownParser;
@@ -83,7 +88,9 @@ public class ContentExtractor {
             Element custom = doc.selectFirst(config.getContentSelector());
             if (custom != null) {
                 String customText = cleanText(custom.text());
-                if (customText.length() >= MIN_EXPLICIT_SELECTOR_CHARS || custom.selectFirst("img") != null) {
+                if (customText.length() >= MIN_EXPLICIT_SELECTOR_CHARS
+                        || custom.selectFirst("img") != null
+                        || custom.text().contains(VIDEO_TOKEN_PREFIX)) {
                     articleHtml = custom.html();
                 }
             }
@@ -96,19 +103,21 @@ public class ContentExtractor {
                 articleTitle = cleanText(article.getTitle());
                 if (article.getContent() != null && !article.getContent().isBlank()) {
                     String candidateText = cleanText(Jsoup.parseBodyFragment(article.getContent()).text());
-                    if (candidateText.length() >= MIN_READABILITY_CHARS) {
+                    if (candidateText.length() >= MIN_READABILITY_CHARS || candidateText.contains(VIDEO_TOKEN_PREFIX)) {
                         articleHtml = article.getContent();
                     }
                 }
             }
         }
 
-        if (articleHtml == null || Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_EXPLICIT_SELECTOR_CHARS) {
+        if (articleHtml == null || (!articleHtml.contains(VIDEO_TOKEN_PREFIX)
+                && Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_EXPLICIT_SELECTOR_CHARS)) {
             for (String selector : FALLBACK_SELECTORS) {
                 Element candidate = doc.selectFirst(selector);
                 if (candidate != null) {
                     String candidateText = cleanText(candidate.text());
                     if (candidateText.length() >= MIN_READABILITY_CHARS
+                            || candidateText.contains(VIDEO_TOKEN_PREFIX)
                             || (articleHtml == null && candidateText.length() >= MIN_EXPLICIT_SELECTOR_CHARS)) {
                         articleHtml = candidate.html();
                         break;
@@ -135,7 +144,7 @@ public class ContentExtractor {
         );
 
         String markdown = cleanMarkdown(htmlToMdConverter.convert(sanitizedArticleHtml));
-        String plainText = cleanText(cleanFragment.text());
+        String plainText = cleanText(stripVideoTokens(cleanFragment.text()));
         String excerpt = buildExcerpt(plainText);
         int wordCount = countWords(plainText);
 
@@ -156,7 +165,7 @@ public class ContentExtractor {
                 p.remove();
             }
         });
-        String plainText = cleanText(doc.text());
+        String plainText = cleanText(stripVideoTokens(doc.text()));
         String markdown = cleanMarkdown(htmlToMdConverter.convert(doc.body().html()));
         return new ExtractedContent(null, markdown, plainText, buildExcerpt(plainText), countWords(plainText));
     }
@@ -573,8 +582,9 @@ public class ContentExtractor {
     }
 
     private void removeBoilerplate(Document doc, boolean stripImages) {
+        // First strip surrounding page chrome/widgets so sidebar/comment video embeds aren't mistaken for article content.
         doc.select(
-                "script, style, noscript, iframe, svg, form, nav, footer, aside, " +
+                "script, style, noscript, svg, form, nav, footer, aside, " +
                 "#wm-ipp-base, #wm-ipp, #donato, .wpadvert, #jp-post-flair, .sharedaddy, " +
                 ".robots-nocontent, #comments, .comments, ol.commentlist, #respond, .post-likes-widget, " +
                 ".m-a-box-container, .molongui-authorship-box, .oceanwp-social-share, .entry-share, " +
@@ -589,9 +599,130 @@ public class ContentExtractor {
                 ".jump-link, .comments-content, .comment-form, .comment-thread, " +
                 ".sidebar, #sidebar, .sidebar-container, #sidebar-wrapper, .sidebar-wrapper"
         ).remove();
+
+        // Convert recognized video embeds (iframe, legacy Flash object/embed, standalone oEmbed watch URLs)
+        // into safe text tokens BEFORE stripping unrecognized iframe/object/embed tags.
+        prepareVideoEmbeds(doc);
+
+        doc.select("iframe, object, embed").remove();
         if (stripImages) {
             doc.select("img, picture").remove();
         }
+    }
+
+    private void prepareVideoEmbeds(Document doc) {
+        // 1. Modern <iframe src="...">
+        for (Element iframe : doc.select("iframe")) {
+            String src = iframe.attr("src").trim();
+            if (src.isBlank()) {
+                src = iframe.attr("data-src").trim();
+            }
+            VideoEmbed.parseUrl(src).ifPresentOrElse(
+                    embed -> replaceWithVideoToken(iframe, embed),
+                    iframe::remove
+            );
+        }
+
+        // 2. Legacy 2007-2013 Blogger/WordPress <object> Flash players
+        for (Element object : doc.select("object")) {
+            VideoEmbed found = extractVideoFromObject(object);
+            if (found != null) {
+                replaceWithVideoToken(object, found);
+            } else {
+                object.remove();
+            }
+        }
+
+        // 3. Standalone <embed src="..."> (outside <object>)
+        for (Element embedEl : doc.select("embed")) {
+            String src = embedEl.attr("src").trim();
+            VideoEmbed.parseUrl(src).ifPresentOrElse(
+                    embed -> replaceWithVideoToken(embedEl, embed),
+                    embedEl::remove
+            );
+        }
+
+        // 4. Standalone YouTube/Vimeo watch URLs on their own paragraph (WordPress oEmbed style)
+        for (Element p : doc.select("p")) {
+            if (p.selectFirst("img") != null) {
+                continue;
+            }
+            String text = cleanText(p.text());
+            if (text.isBlank()) {
+                continue;
+            }
+            if (p.childrenSize() == 0) {
+                VideoEmbed.parseUrl(text).ifPresent(embed -> p.text(encodeVideoToken(embed)));
+            } else if (p.childrenSize() == 1 && "a".equals(p.child(0).tagName())) {
+                Element a = p.child(0);
+                String href = a.attr("href").trim();
+                String linkText = cleanText(a.text());
+                if (linkText.equals(text) && (linkText.startsWith("http://") || linkText.startsWith("https://")
+                        || linkText.startsWith("www.") || linkText.startsWith("youtu.be"))) {
+                    VideoEmbed.parseUrl(href).ifPresent(embed -> p.text(encodeVideoToken(embed)));
+                }
+            }
+        }
+    }
+
+    private VideoEmbed extractVideoFromObject(Element object) {
+        VideoEmbed fromData = VideoEmbed.parseUrl(object.attr("data")).orElse(null);
+        if (fromData != null) {
+            return fromData;
+        }
+        for (Element param : object.select("param")) {
+            String name = param.attr("name").trim().toLowerCase(Locale.ROOT);
+            if ("movie".equals(name) || "src".equals(name)) {
+                VideoEmbed parsed = VideoEmbed.parseUrl(param.attr("value")).orElse(null);
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+        }
+        for (Element nestedEmbed : object.select("embed")) {
+            VideoEmbed parsed = VideoEmbed.parseUrl(nestedEmbed.attr("src")).orElse(null);
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return null;
+    }
+
+    private void replaceWithVideoToken(Element el, VideoEmbed embed) {
+        Element p = new Element("p");
+        p.text(encodeVideoToken(embed));
+        el.replaceWith(p);
+    }
+
+    private String encodeVideoToken(VideoEmbed embed) {
+        return VIDEO_TOKEN_PREFIX + ":" + embed.provider().key() + ":" + embed.videoId() + ":" + VIDEO_TOKEN_PREFIX;
+    }
+
+    private String restoreVideoDirectives(String markdown) {
+        if (markdown == null || !markdown.contains(VIDEO_TOKEN_PREFIX)) {
+            return markdown;
+        }
+        java.util.regex.Matcher matcher = VIDEO_TOKEN_PATTERN.matcher(markdown);
+        StringBuilder sb = new StringBuilder(markdown.length());
+        while (matcher.find()) {
+            String providerKey = matcher.group(1);
+            String rawId = matcher.group(2).replace("\\_", "_").replace("\\-", "-");
+            String replacement = VideoEmbed.Provider.fromKey(providerKey)
+                    .filter(p -> VideoEmbed.isValidId(p, rawId))
+                    .map(p -> "\n\n" + new VideoEmbed(p, rawId).toDirective() + "\n\n")
+                    .orElse("");
+            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private String stripVideoTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String withoutTokens = VIDEO_TOKEN_PATTERN.matcher(text).replaceAll(" ");
+        return VideoEmbed.stripDirectives(withoutTokens);
     }
 
     private void removeEmptyLinks(Document doc) {
@@ -671,6 +802,7 @@ public class ContentExtractor {
                 .replace('\u00A0', ' ')
                 .replace("\r\n", "\n");
         normalized = STANDALONE_BR_LINE.matcher(normalized).replaceAll("");
+        normalized = restoreVideoDirectives(normalized);
         normalized = separateStandaloneImageLines(normalized);
         return MULTI_NEWLINES.matcher(normalized.trim()).replaceAll("\n\n");
     }

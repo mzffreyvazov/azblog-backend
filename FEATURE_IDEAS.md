@@ -234,7 +234,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 14. Embedded Video Preservation (YouTube, Vimeo & Legacy Blog Embeds) — ⏳ Planned (Sprint 3 / 4)
+## 14. Embedded Video Preservation (YouTube, Vimeo & Legacy Blog Embeds) — ✅ Implemented
 
 ### Idea
 - Many live-ingested and archived Azerbaijani blog posts—especially on older Blogspot blogs such as `hipermilli.blogspot.com` (Ülvi Həsənli)—rely on embedded YouTube videos (or Vimeo / SoundCloud / Dailymotion / legacy `<object>` Flash YouTube embeds) as the centerpiece of the post.

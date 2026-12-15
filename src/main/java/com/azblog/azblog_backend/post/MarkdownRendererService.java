@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.media.VideoEmbed;
 import com.vladsch.flexmark.ext.autolink.AutolinkExtension;
 import com.vladsch.flexmark.ext.tables.TablesExtension;
 import com.vladsch.flexmark.html.HtmlRenderer;
@@ -25,7 +26,13 @@ public class MarkdownRendererService {
     private static final int MIN_EMPHASIS_NORMALIZE_CHARS = 120;
     private static final double BOLD_UNWRAP_RATIO = 0.70;
     private static final double ITALIC_UNWRAP_RATIO = 0.85;
-    private static final Pattern GALLERY_ATTR_LINE = Pattern.compile("(?m)^\\s*\\{#gallery-[^}]+\\}\\s*$");
+    private static final Pattern GALLERY_ATTR_LINE = Pattern.compile("(?m)^[ \\t]*\\{#gallery-[^}]+\\}[ \\t]*$");
+    private static final Pattern VIDEO_DIRECTIVE_LINE = Pattern.compile(
+            "(?m)^[ \\t]*::video\\[(youtube|vimeo|dailymotion)]\\(([A-Za-z0-9_-]{5,12})\\)[ \\t]*$"
+    );
+    private static final Pattern VIDEO_RENDER_TOKEN = Pattern.compile(
+            "^AZBLOGVIDEOSTART(youtube|vimeo|dailymotion)Z([A-Za-z0-9_-]{5,12})ZAZBLOGVIDEOEND$"
+    );
     private static final Set<String> HEADING_TAGS = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
 
     private static final Safelist READER_SAFELIST = Safelist.relaxed()
@@ -75,6 +82,7 @@ public class MarkdownRendererService {
             return "";
         }
         String preparedMarkdown = GALLERY_ATTR_LINE.matcher(markdown).replaceAll("");
+        preparedMarkdown = tokenizeVideoDirectives(preparedMarkdown);
         Node document = parser.parse(preparedMarkdown);
         String rawHtml = renderer.render(document);
         String cleaned = Jsoup.clean(rawHtml, "https://azblog.local", READER_SAFELIST,
@@ -163,7 +171,137 @@ public class MarkdownRendererService {
             p.replaceWith(figure);
         }
 
+        expandVideoEmbeds(doc);
+
         return doc.body().html();
+    }
+
+    /**
+     * Expands strictly-validated video directives ({@code ::video[youtube](ID)}) and standalone
+     * bare YouTube/Vimeo/Dailymotion URL paragraphs into safe, privacy-friendly responsive players.
+     * Runs strictly AFTER {@code Jsoup.clean} and image sanitization so arbitrary iframes/images
+     * in stored Markdown can never pass through.
+     */
+    private void expandVideoEmbeds(Document doc) {
+        for (Element p : doc.select("p")) {
+            VideoEmbed embed = detectStandaloneVideoEmbed(p);
+            if (embed == null) {
+                continue;
+            }
+            p.replaceWith(buildVideoFigure(embed));
+        }
+    }
+
+    private VideoEmbed detectStandaloneVideoEmbed(Element p) {
+        if (p.selectFirst("img") != null) {
+            return null;
+        }
+        String text = p.text().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (p.childrenSize() == 0) {
+            return parseRenderToken(text)
+                    .or(() -> VideoEmbed.parseDirective(text))
+                    .or(() -> isBareUrlText(text) ? VideoEmbed.parseUrl(text) : java.util.Optional.empty())
+                    .orElse(null);
+        }
+        if (p.childrenSize() == 1 && "a".equals(p.child(0).tagName())) {
+            Element a = p.child(0);
+            String linkText = a.text().trim();
+            if (linkText.equals(text) && isBareUrlText(linkText)) {
+                return VideoEmbed.parseUrl(a.attr("href")).orElse(null);
+            }
+        }
+        return null;
+    }
+
+    private boolean isBareUrlText(String text) {
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        return (lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.startsWith("www.") || lower.startsWith("youtu.be/"))
+                && !text.contains(" ");
+    }
+
+    private Element buildVideoFigure(VideoEmbed embed) {
+        Element figure = new Element("figure")
+                .addClass("reader-video")
+                .attr("data-video-provider", embed.provider().key());
+
+        if (embed.provider() == VideoEmbed.Provider.YOUTUBE) {
+            Element facade = figure.appendElement("div")
+                    .addClass("reader-video-frame")
+                    .addClass("reader-video-facade")
+                    .attr("data-embed-url", embed.embedUrl(true))
+                    .attr("data-video-title", "YouTube video");
+
+            facade.appendElement("img")
+                    .addClass("reader-video-thumb")
+                    .attr("src", embed.thumbnailUrl())
+                    .attr("alt", "YouTube video önizləməsi")
+                    .attr("loading", "lazy")
+                    .attr("decoding", "async");
+
+            Element playBtn = facade.appendElement("button")
+                    .attr("type", "button")
+                    .addClass("reader-video-play")
+                    .attr("aria-label", "YouTube videosunu oynat");
+            playBtn.appendElement("span")
+                    .addClass("reader-video-play-icon")
+                    .attr("aria-hidden", "true")
+                    .text("▶");
+        } else {
+            Element frame = figure.appendElement("div").addClass("reader-video-frame");
+            frame.appendElement("iframe")
+                    .attr("src", embed.embedUrl(false))
+                    .attr("title", embed.provider().displayName() + " video")
+                    .attr("loading", "lazy")
+                    .attr("referrerpolicy", "strict-origin-when-cross-origin")
+                    .attr("allow", "fullscreen; picture-in-picture")
+                    .attr("allowfullscreen", "");
+        }
+
+        Element caption = figure.appendElement("figcaption").addClass("reader-video-caption");
+        caption.appendElement("a")
+                .attr("href", embed.watchUrl())
+                .attr("target", "_blank")
+                .attr("rel", "noopener noreferrer")
+                .text(embed.provider().externalLabelAz());
+
+        return figure;
+    }
+
+    /**
+     * Converts standalone {@code ::video[provider](id)} lines into non-Markdown-link tokens
+     * prior to Flexmark parsing so {@code [provider](id)} is never interpreted as a relative hyperlink.
+     */
+    private String tokenizeVideoDirectives(String markdown) {
+        if (markdown == null || !markdown.contains("::video[")) {
+            return markdown;
+        }
+        java.util.regex.Matcher matcher = VIDEO_DIRECTIVE_LINE.matcher(markdown);
+        StringBuilder sb = new StringBuilder(markdown.length());
+        while (matcher.find()) {
+            String providerKey = matcher.group(1);
+            String id = matcher.group(2);
+            String replacement = VideoEmbed.Provider.fromKey(providerKey)
+                    .filter(p -> VideoEmbed.isValidId(p, id))
+                    .map(p -> "AZBLOGVIDEOSTART" + p.key() + "Z" + id + "ZAZBLOGVIDEOEND")
+                    .orElse(matcher.group(0));
+            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private java.util.Optional<VideoEmbed> parseRenderToken(String text) {
+        java.util.regex.Matcher m = VIDEO_RENDER_TOKEN.matcher(text);
+        if (!m.matches()) {
+            return java.util.Optional.empty();
+        }
+        return VideoEmbed.Provider.fromKey(m.group(1))
+                .filter(p -> VideoEmbed.isValidId(p, m.group(2)))
+                .map(p -> new VideoEmbed(p, m.group(2)));
     }
 
     private void normalizeExcessiveEmphasis(Document doc) {

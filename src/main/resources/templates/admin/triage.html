@@ -59,6 +59,10 @@
                           th:action="@{/admin/ingest/{id}(id=${b.id}, all='true')}" method="post">
                         <button type="submit" class="btn btn-primary">Hamısını çək</button>
                     </form>
+                    <form th:if="${b.ingestMethod.name() == 'WAYBACK_CDX' or b.ingestMethod.name() == 'BLOGGER_ATOM' or b.ingestMethod.name() == 'WORDPRESS_COM_API'}"
+                          th:action="@{/admin/media/backfill-videos/{id}(id=${b.id})}" method="post">
+                        <button type="submit" class="btn">Videoları bərpa et</button>
+                    </form>
                 </div>
             </div>
         </div>

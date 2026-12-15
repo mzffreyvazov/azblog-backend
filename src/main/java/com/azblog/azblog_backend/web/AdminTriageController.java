@@ -167,6 +167,17 @@ public class AdminTriageController {
         return "redirect:/admin/triage";
     }
 
+    @PostMapping("/media/backfill-videos/{blogId}")
+    public String backfillBlogVideos(@PathVariable("blogId") Long blogId,
+                                     @RequestParam(name = "limit", defaultValue = "0") int limit,
+                                     RedirectAttributes redirectAttributes) {
+        MediaBackfillService.VideoBackfillSummary summary = mediaBackfillService.backfillVideoEmbedsForBlog(blogId, limit);
+        redirectAttributes.addFlashAttribute("flashMessage",
+                String.format("%s videoları yoxlandı: %d yazı skan edildi, %d yazıda %d video bərpa edildi.",
+                        summary.blogName(), summary.scannedPosts(), summary.updatedPosts(), summary.videosFound()));
+        return "redirect:/admin/triage";
+    }
+
     @PostMapping("/media/backfill-all")
     public String backfillAllMedia(@RequestParam(name = "reExtract", defaultValue = "true") boolean reExtract,
                                    @RequestParam(name = "publishedOnly", defaultValue = "true") boolean publishedOnly,

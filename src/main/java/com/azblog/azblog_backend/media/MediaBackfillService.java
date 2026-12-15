@@ -7,6 +7,7 @@ import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.ingestion.IngestionHttpClient;
 import com.azblog.azblog_backend.ingestion.IngestionProperties;
+import com.azblog.azblog_backend.ingestion.NoteworthyEvaluator;
 import com.azblog.azblog_backend.ingestion.WaybackCdxIngestionStrategy;
 import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
@@ -49,6 +50,7 @@ public class MediaBackfillService {
     private final IngestionProperties ingestionProperties;
     private final ContentExtractor contentExtractor;
     private final WaybackCdxIngestionStrategy waybackStrategy;
+    private final NoteworthyEvaluator noteworthyEvaluator;
 
     public MediaBackfillService(BlogRepository blogRepository,
                                 PostRepository postRepository,
@@ -59,7 +61,8 @@ public class MediaBackfillService {
                                 IngestionHttpClient httpClient,
                                 IngestionProperties ingestionProperties,
                                 ContentExtractor contentExtractor,
-                                WaybackCdxIngestionStrategy waybackStrategy) {
+                                WaybackCdxIngestionStrategy waybackStrategy,
+                                NoteworthyEvaluator noteworthyEvaluator) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -70,6 +73,7 @@ public class MediaBackfillService {
         this.ingestionProperties = ingestionProperties;
         this.contentExtractor = contentExtractor;
         this.waybackStrategy = waybackStrategy;
+        this.noteworthyEvaluator = noteworthyEvaluator;
     }
 
     public List<BackfillSummary> backfillAll(boolean reExtractWayback) {
@@ -228,6 +232,132 @@ public class MediaBackfillService {
         return new BackfillSummary(blog.getId(), blog.getName(), processedPosts.get(), storedImages.get(), failedImages.get());
     }
 
+    /**
+     * Targeted re-extraction pass for an already-ingested blog to recover embedded videos
+     * (YouTube, Vimeo, Dailymotion — both modern iframes and legacy Flash objects) from live
+     * post pages or stored Wayback snapshots. Only updates posts where at least one video embed
+     * is discovered, and preserves any local image rewrites afterwards.
+     */
+    public VideoBackfillSummary backfillVideoEmbedsForBlog(Long blogId, int limit) {
+        Blog blog = blogRepository.findById(blogId)
+                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
+
+        List<Post> posts = postRepository.findByBlogId(blogId);
+        List<BackfillCandidate> candidates = new ArrayList<>();
+        for (Post post : posts) {
+            ArchivedBody archivedBody = archivedBodyRepository.findById(post.getId()).orElse(null);
+            if (archivedBody == null) {
+                continue;
+            }
+            candidates.add(new BackfillCandidate(post, archivedBody, true));
+        }
+
+        if (limit > 0 && candidates.size() > limit) {
+            candidates = candidates.subList(0, limit);
+        }
+        if (candidates.isEmpty()) {
+            return new VideoBackfillSummary(blog.getId(), blog.getName(), 0, 0, 0);
+        }
+
+        boolean isWaybackBlog = blog.getActivityStatus() == ActivityStatus.ARCHIVED_ONLY
+                || blog.getHostingMode() == HostingMode.ARCHIVED_MIRROR;
+        int poolSize = Math.min(
+                candidates.size(),
+                isWaybackBlog ? mediaProperties.getWaybackConcurrency() : mediaProperties.getLiveConcurrency()
+        );
+
+        AtomicInteger scanned = new AtomicInteger();
+        AtomicInteger updatedPosts = new AtomicInteger();
+        AtomicInteger totalVideos = new AtomicInteger();
+        AtomicInteger waybackFetches = new AtomicInteger();
+
+        log.info("Starting video embed backfill for '{}': {} mirrored posts (poolSize={})",
+                blog.getName(), candidates.size(), poolSize);
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
+            List<Future<?>> futures = new ArrayList<>(candidates.size());
+            for (BackfillCandidate candidate : candidates) {
+                futures.add(pool.submit(() -> {
+                    Post post = candidate.post();
+                    ArchivedBody archivedBody = candidate.archivedBody();
+                    boolean useWayback = archivedBody.getWaybackTimestamp() != null
+                            && !archivedBody.getWaybackTimestamp().isBlank();
+                    String fetchUrl = useWayback
+                            ? "https://web.archive.org/web/" + archivedBody.getWaybackTimestamp().trim()
+                              + "id_/" + post.getCanonicalUrl()
+                            : post.getCanonicalUrl();
+                    try {
+                        if (useWayback) {
+                            int idx = waybackFetches.getAndIncrement();
+                            long delay = Math.min(500L, ingestionProperties.getWaybackDelayMs());
+                            if (idx >= poolSize && delay > 0) {
+                                Thread.sleep(delay);
+                            }
+                        }
+                        String html = httpClient.fetchUtf8(fetchUrl);
+                        ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
+                                post.getCanonicalUrl(), html, blog.getExtractionConfig(), false);
+                        int videoCount = VideoEmbed.countInMarkdown(extracted.markdown());
+                        if (videoCount > 0) {
+                            archivedBody.setBodyMarkdown(extracted.markdown());
+                            archivedBodyRepository.save(archivedBody);
+
+                            // Re-apply local /media/ image rewrites so preserved images stay local
+                            mediaPreservationService.preserveMediaForPost(post, archivedBody, false);
+
+                            boolean postChanged = false;
+                            int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
+                            if (extracted.wordCount() >= existingWords || existingWords == 0) {
+                                post.setRawText(extracted.plainText());
+                                post.setExcerpt(extracted.excerpt());
+                                post.setWordCount(extracted.wordCount());
+                                postChanged = true;
+                            }
+                            if (post.getCurationStatus() == CurationStatus.PENDING) {
+                                NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                                        post.getTitle(),
+                                        archivedBody.getBodyMarkdown(),
+                                        post.getRawText(),
+                                        post.getWordCount() != null ? post.getWordCount() : 0,
+                                        post.getTagList()
+                                );
+                                post.setFlaggedForReview(eval.flaggedForReview());
+                                post.setReviewReason(eval.reason());
+                                postChanged = true;
+                            }
+                            if (postChanged) {
+                                postRepository.save(post);
+                            }
+                            updatedPosts.incrementAndGet();
+                            totalVideos.addAndGet(videoCount);
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (Exception e) {
+                        log.warn("Video backfill fetch failed for post {} ({}): {}",
+                                post.getId(), fetchUrl, e.getMessage());
+                    } finally {
+                        scanned.incrementAndGet();
+                    }
+                }));
+            }
+            for (Future<?> future : futures) {
+                try {
+                    future.get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (ExecutionException e) {
+                    log.warn("Video backfill worker failed for '{}': {}", blog.getName(), e.getMessage());
+                }
+            }
+        }
+
+        log.info("Video embed backfill completed for '{}': scanned={}, updatedPosts={}, videosFound={}",
+                blog.getName(), scanned.get(), updatedPosts.get(), totalVideos.get());
+        return new VideoBackfillSummary(blog.getId(), blog.getName(), scanned.get(), updatedPosts.get(), totalVideos.get());
+    }
+
     public PostRepairSummary repairPostMedia(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
@@ -274,9 +404,11 @@ public class MediaBackfillService {
                         attempt.originalUrl(), html, blog.getExtractionConfig(), false);
 
                 int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
+                boolean hasVisualOrVideo = extracted.markdown().contains("![")
+                        || VideoEmbed.countInMarkdown(extracted.markdown()) > 0;
                 boolean acceptable = forceReExtract
-                        ? (!extracted.markdown().isBlank() && (extracted.wordCount() >= 10 || extracted.markdown().contains("![")))
-                        : (!extracted.markdown().isBlank() && extracted.wordCount() >= existingWords / 2);
+                        ? (!extracted.markdown().isBlank() && (extracted.wordCount() >= 10 || hasVisualOrVideo))
+                        : (!extracted.markdown().isBlank() && (extracted.wordCount() >= existingWords / 2 || hasVisualOrVideo));
 
                 if (acceptable) {
                     boolean postChanged = false;
@@ -349,5 +481,8 @@ public class MediaBackfillService {
     }
 
     public record PostRepairSummary(Long postId, String postTitle, int storedImages, int failedImages, boolean reExtracted) {
+    }
+
+    public record VideoBackfillSummary(Long blogId, String blogName, int scannedPosts, int updatedPosts, int videosFound) {
     }
 }

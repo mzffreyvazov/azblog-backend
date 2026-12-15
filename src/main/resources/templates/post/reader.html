@@ -234,6 +234,28 @@
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
 
+<script>
+(function () {
+    document.addEventListener('click', function (e) {
+        const facade = e.target.closest('.reader-video-facade');
+        if (!facade || facade.getAttribute('data-loaded') === '1') return;
+        const embedUrl = facade.getAttribute('data-embed-url');
+        if (!embedUrl || !embedUrl.startsWith('https://www.youtube-nocookie.com/embed/')) return;
+        facade.setAttribute('data-loaded', '1');
+        const iframe = document.createElement('iframe');
+        iframe.src = embedUrl;
+        iframe.title = facade.getAttribute('data-video-title') || 'YouTube video';
+        iframe.loading = 'lazy';
+        iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+        iframe.allowFullscreen = true;
+        facade.innerHTML = '';
+        facade.classList.remove('reader-video-facade');
+        facade.appendChild(iframe);
+    });
+})();
+</script>
+
 <script th:if="${showTriageBar}">
 (function () {
     const toast = document.getElementById('readerToast');
