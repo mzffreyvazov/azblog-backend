@@ -66,6 +66,26 @@ class TriageWorkflowTest {
     }
 
     @Test
+    void authorDropdownCountsMatchActiveCurationStatus() {
+        List<TriageService.AuthorOption> pendingAuthors = triageService.getAuthorsWithCounts(CurationStatus.PENDING);
+        long pendingTotal = postRepository.countByCurationStatus(CurationStatus.PENDING);
+
+        long sumPending = pendingAuthors.stream().mapToLong(TriageService.AuthorOption::postCount).sum();
+        assertThat(sumPending).isEqualTo(pendingTotal);
+        for (TriageService.AuthorOption option : pendingAuthors) {
+            long expected = postRepository.countByCurationStatusAndEffectiveAuthor(
+                    CurationStatus.PENDING, option.name());
+            assertThat(option.postCount()).isEqualTo(expected);
+            assertThat(option.postCount()).isGreaterThan(0);
+        }
+
+        List<TriageService.AuthorOption> publishedAuthors = triageService.getAuthorsWithCounts(CurationStatus.PUBLISHED);
+        long publishedTotal = postRepository.countByCurationStatus(CurationStatus.PUBLISHED);
+        long sumPublished = publishedAuthors.stream().mapToLong(TriageService.AuthorOption::postCount).sum();
+        assertThat(sumPublished).isEqualTo(publishedTotal);
+    }
+
+    @Test
     void ajaxPublishUpdatesStatusWithoutRedirect() throws Exception {
         List<Long> readablePending = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PENDING);
         assertThat(readablePending).isNotEmpty();

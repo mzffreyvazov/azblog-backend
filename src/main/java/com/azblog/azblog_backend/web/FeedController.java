@@ -5,6 +5,7 @@ import com.azblog.azblog_backend.author.AuthorResolutionService;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
@@ -199,10 +200,16 @@ public class FeedController {
                 ? triageService.findNextReadablePostId(triageStatus, cleanTriageAuthor, post.getId()).orElse(null)
                 : null;
 
+        boolean hasEmbeddedVideo = (view.archivedBody() != null
+                && VideoEmbed.countInMarkdown(view.archivedBody().getBodyMarkdown()) > 0)
+                || (view.renderedHtml() != null && view.renderedHtml().contains("reader-video"));
+        boolean showVideoFallbackNotice = !hasEmbeddedVideo && titleMentionsVideo(post.getTitle());
+
         model.addAttribute("post", post);
         model.addAttribute("archivedBody", view.archivedBody());
         model.addAttribute("renderedHtml", view.renderedHtml());
         model.addAttribute("backlinks", view.backlinks());
+        model.addAttribute("showVideoFallbackNotice", showVideoFallbackNotice);
         model.addAttribute("showTriageBar", showTriageBar);
         model.addAttribute("fromTriage", fromTriage);
         model.addAttribute("triageStatus", triageStatus);
@@ -220,6 +227,16 @@ public class FeedController {
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
         return "post/reader";
+    }
+
+    private boolean titleMentionsVideo(String title) {
+        if (title == null || title.isBlank()) {
+            return false;
+        }
+        String lower = title.toLowerCase(java.util.Locale.forLanguageTag("az"))
+                .replace('ı', 'i')
+                .replace('í', 'i');
+        return lower.contains("video");
     }
 
     private String normalizeMode(String mode) {

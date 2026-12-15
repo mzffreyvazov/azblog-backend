@@ -82,7 +82,7 @@ public class AdminTriageController {
         model.addAttribute("manualTopicPostIds", triageService.getManualTopicPostIds(posts));
         model.addAttribute("activeStatus", status);
         model.addAttribute("activeAuthor", cleanAuthor != null ? cleanAuthor : "");
-        model.addAttribute("authorOptions", triageService.getAuthorsWithCounts());
+        model.addAttribute("authorOptions", triageService.getAuthorsWithCounts(status));
         model.addAttribute("statusCounts", triageService.getStatusCounts(cleanAuthor));
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "");

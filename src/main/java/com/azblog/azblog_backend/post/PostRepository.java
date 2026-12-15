@@ -96,10 +96,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             FROM Post p
             JOIN p.blog b
             LEFT JOIN p.authorEntity a
+            WHERE p.curationStatus = :status
             GROUP BY COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
             ORDER BY COUNT(p) DESC, COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
             """)
-    List<Object[]> findDistinctAuthorsWithCounts();
+    List<Object[]> findDistinctAuthorsWithCountsByStatus(@Param("status") CurationStatus status);
 
     @Query("""
             SELECT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)

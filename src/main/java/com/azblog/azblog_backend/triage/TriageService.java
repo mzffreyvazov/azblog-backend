@@ -181,8 +181,8 @@ public class TriageService {
     }
 
     @Transactional(readOnly = true)
-    public List<AuthorOption> getAuthorsWithCounts() {
-        List<Object[]> rows = postRepository.findDistinctAuthorsWithCounts();
+    public List<AuthorOption> getAuthorsWithCounts(CurationStatus status) {
+        List<Object[]> rows = postRepository.findDistinctAuthorsWithCountsByStatus(status);
         List<AuthorOption> options = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             if (row[0] != null) {

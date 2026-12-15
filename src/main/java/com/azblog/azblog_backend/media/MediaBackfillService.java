@@ -369,6 +369,11 @@ public class MediaBackfillService {
                 && !archivedBody.getWaybackTimestamp().isBlank()) {
             reExtractArchivedSnapshot(post.getBlog(), post, archivedBody, true);
             reExtracted = true;
+        } else if (archivedBody != null
+                && post.getBlog().getActivityStatus() != ActivityStatus.ARCHIVED_ONLY
+                && post.getCanonicalUrl() != null
+                && !post.getCanonicalUrl().isBlank()) {
+            reExtracted = reExtractLiveArticle(post.getBlog(), post, archivedBody);
         }
 
         MediaPreservationService.PreservationResult result =
@@ -380,6 +385,59 @@ public class MediaBackfillService {
                 result.failedCount(),
                 reExtracted
         );
+    }
+
+    private boolean reExtractLiveArticle(Blog blog, Post post, ArchivedBody archivedBody) {
+        try {
+            String html = httpClient.fetchUtf8(post.getCanonicalUrl());
+            if (html == null || html.isBlank()) {
+                return false;
+            }
+            Document doc = Jsoup.parse(html, post.getCanonicalUrl());
+            ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
+                    post.getCanonicalUrl(), html, blog.getExtractionConfig(), false);
+
+            int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
+            boolean hasVisualOrVideo = extracted.markdown().contains("![")
+                    || VideoEmbed.countInMarkdown(extracted.markdown()) > 0;
+            boolean acceptable = !extracted.markdown().isBlank()
+                    && (extracted.wordCount() >= existingWords || hasVisualOrVideo);
+            if (!acceptable) {
+                return false;
+            }
+
+            archivedBody.setBodyMarkdown(extracted.markdown());
+            archivedBodyRepository.save(archivedBody);
+
+            boolean postChanged = false;
+            if (extracted.wordCount() >= existingWords || existingWords == 0) {
+                post.setRawText(extracted.plainText());
+                post.setExcerpt(extracted.excerpt());
+                post.setWordCount(extracted.wordCount());
+                postChanged = true;
+            }
+            if (post.getCoverImageUrl() == null || post.getCoverImageUrl().isBlank()) {
+                String cover = contentExtractor.extractCoverImage(doc);
+                if (cover == null) {
+                    cover = contentExtractor.extractFirstImageFromMarkdown(archivedBody.getBodyMarkdown());
+                }
+                if (cover != null) {
+                    post.setCoverImageUrl(cover);
+                    postChanged = true;
+                }
+            }
+            if (postChanged) {
+                postRepository.save(post);
+            }
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception e) {
+            log.warn("Could not re-extract live article {} for post {}: {}",
+                    post.getCanonicalUrl(), post.getId(), e.getMessage());
+            return false;
+        }
     }
 
     private void reExtractArchivedSnapshot(Blog blog, Post post, ArchivedBody archivedBody, boolean forceReExtract) {

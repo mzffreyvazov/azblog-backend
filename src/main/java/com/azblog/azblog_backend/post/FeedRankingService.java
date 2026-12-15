@@ -38,45 +38,138 @@ public class FeedRankingService {
     static final double ADJACENT_PENALTY = 0.25;
     static final double SECOND_ADJACENT_PENALTY = 0.6;
 
+    private static final double LOG_SOURCE_DECAY = Math.log(SOURCE_DECAY);
+    private static final double LOG_MODE_DECAY = Math.log(MODE_DECAY);
+    private static final double LOG_ADJACENT_PENALTY = Math.log(ADJACENT_PENALTY);
+    private static final double LOG_SECOND_ADJACENT_PENALTY = Math.log(SECOND_ADJACENT_PENALTY);
+
     /** Lightweight projection of a candidate post. */
     public record Candidate(long postId, long blogId, boolean featured, boolean mirrored, Instant curatedAt) {
     }
 
     public List<Long> rank(List<Candidate> candidates) {
-        return rank(candidates, LocalDate.now(FEED_ZONE), Instant.now());
+        return rank(candidates, candidates != null ? candidates.size() : 0, LocalDate.now(FEED_ZONE), Instant.now());
+    }
+
+    public List<Long> rank(List<Candidate> candidates, int limit) {
+        return rank(candidates, limit, LocalDate.now(FEED_ZONE), Instant.now());
     }
 
     public List<Long> rank(List<Candidate> candidates, LocalDate day, Instant now) {
-        int n = candidates.size();
-        double[] base = new double[n];
-        for (int i = 0; i < n; i++) {
-            base[i] = baseScore(candidates.get(i), day, now);
+        return rank(candidates, candidates != null ? candidates.size() : 0, day, now);
+    }
+
+    /**
+     * Ranks up to {@code limit} slots using grouped log-space greedy re-ranking.
+     *
+     * <p>Every candidate in the same {@code (blogId, mirrored)} group receives the exact same
+     * dynamic penalty multiplier at any slot, so only the highest-base-score remaining candidate
+     * per group can win that slot. This reduces complexity from {@code O(N^2)} to
+     * {@code O(N log N + limit * groups)} and avoids IEEE-754 underflow for large blogs.
+     */
+    public List<Long> rank(List<Candidate> candidates, int limit, LocalDate day, Instant now) {
+        int n = candidates == null ? 0 : candidates.size();
+        int target = Math.min(n, Math.max(0, limit));
+        if (target == 0) {
+            return List.of();
         }
 
-        boolean[] used = new boolean[n];
-        Map<Long, Integer> seenPerBlog = new HashMap<>();
-        List<Candidate> picked = new ArrayList<>(n);
-        List<Long> result = new ArrayList<>(n);
+        Map<Long, Integer> blogIndexById = new HashMap<>();
+        List<List<ScoredCandidate>> buckets = new ArrayList<>();
+        int blogCount = 0;
 
-        for (int slot = 0; slot < n; slot++) {
-            int best = -1;
+        for (int i = 0; i < n; i++) {
+            Candidate c = candidates.get(i);
+            Integer existingIdx = blogIndexById.get(c.blogId());
+            int blogIdx;
+            if (existingIdx == null) {
+                blogIdx = blogCount++;
+                blogIndexById.put(c.blogId(), blogIdx);
+                buckets.add(new ArrayList<>());
+                buckets.add(new ArrayList<>());
+            } else {
+                blogIdx = existingIdx;
+            }
+            double logBase = Math.log(baseScore(c, day, now));
+            buckets.get(blogIdx * 2 + (c.mirrored() ? 1 : 0))
+                    .add(new ScoredCandidate(c.postId(), logBase));
+        }
+
+        List<Group> activeList = new ArrayList<>();
+        for (int idx = 0; idx < buckets.size(); idx++) {
+            List<ScoredCandidate> list = buckets.get(idx);
+            if (list.isEmpty()) {
+                continue;
+            }
+            list.sort((a, b) -> {
+                int cmp = Double.compare(b.logBase(), a.logBase());
+                return cmp != 0 ? cmp : Long.compare(b.postId(), a.postId());
+            });
+            activeList.add(new Group(idx / 2, (idx & 1) == 1, list.toArray(ScoredCandidate[]::new)));
+        }
+
+        Group[] active = activeList.toArray(Group[]::new);
+        int activeCount = active.length;
+        int[] seenPerBlog = new int[blogCount];
+        int prev1Blog = -1;
+        int prev2Blog = -1;
+        boolean[] recentModes = new boolean[MODE_WINDOW];
+        int recentMirrored = 0;
+        int recentExternal = 0;
+        List<Long> result = new ArrayList<>(target);
+
+        for (int slot = 0; slot < target; slot++) {
+            int bestPos = -1;
             double bestScore = Double.NEGATIVE_INFINITY;
-            for (int i = 0; i < n; i++) {
-                if (used[i]) {
-                    continue;
+            long bestPostId = Long.MIN_VALUE;
+
+            for (int g = 0; g < activeCount; g++) {
+                Group group = active[g];
+                ScoredCandidate head = group.items[group.cursor];
+                double score = head.logBase() + seenPerBlog[group.blogIdx] * LOG_SOURCE_DECAY;
+                if (group.blogIdx == prev1Blog) {
+                    score += LOG_ADJACENT_PENALTY;
+                } else if (group.blogIdx == prev2Blog) {
+                    score += LOG_SECOND_ADJACENT_PENALTY;
                 }
-                double score = effectiveScore(candidates.get(i), base[i], seenPerBlog, picked);
-                if (best < 0 || score > bestScore
-                        || (score == bestScore && candidates.get(i).postId() > candidates.get(best).postId())) {
-                    best = i;
+                int sameMode = group.mirrored ? recentMirrored : recentExternal;
+                if (sameMode > 0) {
+                    score += sameMode * LOG_MODE_DECAY;
+                }
+
+                if (bestPos < 0 || score > bestScore
+                        || (score == bestScore && head.postId() > bestPostId)) {
+                    bestPos = g;
                     bestScore = score;
+                    bestPostId = head.postId();
                 }
             }
-            Candidate c = candidates.get(best);
-            used[best] = true;
-            picked.add(c);
-            result.add(c.postId());
-            seenPerBlog.merge(c.blogId(), 1, Integer::sum);
+
+            Group chosen = active[bestPos];
+            result.add(bestPostId);
+            seenPerBlog[chosen.blogIdx]++;
+            prev2Blog = prev1Blog;
+            prev1Blog = chosen.blogIdx;
+
+            if (slot >= MODE_WINDOW) {
+                if (recentModes[slot % MODE_WINDOW]) {
+                    recentMirrored--;
+                } else {
+                    recentExternal--;
+                }
+            }
+            recentModes[slot % MODE_WINDOW] = chosen.mirrored;
+            if (chosen.mirrored) {
+                recentMirrored++;
+            } else {
+                recentExternal++;
+            }
+
+            chosen.cursor++;
+            if (chosen.cursor >= chosen.items.length) {
+                activeCount--;
+                active[bestPos] = active[activeCount];
+            }
         }
         return result;
     }
@@ -89,25 +182,6 @@ public class FeedRankingService {
         return W_EDITORIAL * editorial + W_FRESHNESS * freshness + W_JITTER * dailyJitter(c.postId(), day);
     }
 
-    private double effectiveScore(Candidate c, double base, Map<Long, Integer> seenPerBlog, List<Candidate> picked) {
-        double score = base * Math.pow(SOURCE_DECAY, seenPerBlog.getOrDefault(c.blogId(), 0));
-
-        int size = picked.size();
-        if (size >= 1 && picked.get(size - 1).blogId() == c.blogId()) {
-            score *= ADJACENT_PENALTY;
-        } else if (size >= 2 && picked.get(size - 2).blogId() == c.blogId()) {
-            score *= SECOND_ADJACENT_PENALTY;
-        }
-
-        int sameMode = 0;
-        for (int k = Math.max(0, size - MODE_WINDOW); k < size; k++) {
-            if (picked.get(k).mirrored() == c.mirrored()) {
-                sameMode++;
-            }
-        }
-        return score * Math.pow(MODE_DECAY, sameMode);
-    }
-
     /** Deterministic pseudo-random value in [0, MAX_JITTER] seeded by (postId, day). */
     static double dailyJitter(long postId, LocalDate day) {
         long z = postId * 0x9E3779B97F4A7C15L + day.toEpochDay();
@@ -116,5 +190,21 @@ public class FeedRankingService {
         z ^= (z >>> 31);
         double unit = (z >>> 11) * 0x1.0p-53;
         return unit * MAX_JITTER;
+    }
+
+    private record ScoredCandidate(long postId, double logBase) {
+    }
+
+    private static final class Group {
+        final int blogIdx;
+        final boolean mirrored;
+        final ScoredCandidate[] items;
+        int cursor = 0;
+
+        Group(int blogIdx, boolean mirrored, ScoredCandidate[] items) {
+            this.blogIdx = blogIdx;
+            this.mirrored = mirrored;
+            this.items = items;
+        }
     }
 }

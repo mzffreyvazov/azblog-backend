@@ -35,9 +35,6 @@ public class FeedQueryRepository {
     private final NamedParameterJdbcTemplate jdbc;
     private final FeedRankingService rankingService;
 
-    /** Upper bound on the candidate pool ranked in memory for the default feed. */
-    private static final int MAX_RANKED_POOL = 1500;
-
     public FeedQueryRepository(NamedParameterJdbcTemplate jdbc, FeedRankingService rankingService) {
         this.jdbc = jdbc;
         this.rankingService = rankingService;
@@ -110,6 +107,12 @@ public class FeedQueryRepository {
             fromWhere.append(")");
         }
 
+        boolean scopedToSource = (filter.sourceSlug() != null && !filter.sourceSlug().isBlank())
+                || (filter.authorFilter() != null && !filter.authorFilter().isBlank());
+        if (!hasQuery && !scopedToSource) {
+            return findRankedPage(fromWhere.toString(), params, requestedPage, safePageSize);
+        }
+
         Long totalCountObj = jdbc.queryForObject("SELECT COUNT(*) " + fromWhere, params, Long.class);
         long totalCount = totalCountObj != null ? totalCountObj : 0L;
         int totalPages = (int) Math.max(1L, (totalCount + safePageSize - 1L) / safePageSize);
@@ -121,12 +124,6 @@ public class FeedQueryRepository {
         int offset = (clampedPage - 1) * safePageSize;
         params.addValue("limit", safePageSize);
         params.addValue("offset", offset);
-
-        boolean scopedToSource = (filter.sourceSlug() != null && !filter.sourceSlug().isBlank())
-                || (filter.authorFilter() != null && !filter.authorFilter().isBlank());
-        if (!hasQuery && !scopedToSource) {
-            return findRankedPage(fromWhere.toString(), params, requestedPage, safePageSize);
-        }
 
         String orderBySql;
         if (hasQuery) {
@@ -164,18 +161,17 @@ public class FeedQueryRepository {
     }
 
     /**
-     * Default browse feed: two-pass ranking (base score + greedy source-diversity re-rank) over the
-     * whole candidate pool, then sliced into a page. Deterministic within a day, so paging is stable.
+     * Default browse feed: two-pass ranking (base score + grouped greedy diversity re-rank) over
+     * all matching public posts, ranking only up to the requested page end. Deterministic within a
+     * day, so pagination is stable across every page.
      */
     private PageIdResult findRankedPage(String fromWhere, MapSqlParameterSource params,
                                        int requestedPage, int pageSize) {
-        params.addValue("pool", MAX_RANKED_POOL);
         List<FeedRankingService.Candidate> pool = jdbc.query(
                 "SELECT p.id AS id, p.blog_id AS blog_id, (p.curation_status = 'FEATURED') AS featured, "
                         + IS_MIRRORED_SQL + " AS mirrored, "
                         + "COALESCE(p.curated_at, p.created_at) AS curated_at "
-                        + fromWhere
-                        + " ORDER BY COALESCE(p.curated_at, p.created_at) DESC, p.id DESC LIMIT :pool",
+                        + fromWhere,
                 params,
                 (rs, i) -> new FeedRankingService.Candidate(
                         rs.getLong("id"),
@@ -184,13 +180,16 @@ public class FeedQueryRepository {
                         rs.getBoolean("mirrored"),
                         rs.getTimestamp("curated_at").toInstant()));
 
-        List<Long> ranked = rankingService.rank(pool);
-        long total = ranked.size();
+        long total = pool.size();
+        if (total == 0L) {
+            return new PageIdResult(List.of(), 0L, 1, 1);
+        }
         int totalPages = (int) Math.max(1L, (total + pageSize - 1L) / pageSize);
         int page = Math.max(1, Math.min(requestedPage, totalPages));
         int from = (int) Math.min(total, (long) (page - 1) * pageSize);
         int to = (int) Math.min(total, (long) from + pageSize);
-        return new PageIdResult(List.copyOf(ranked.subList(from, to)), total, page, totalPages);
+        List<Long> rankedPrefix = rankingService.rank(pool, to);
+        return new PageIdResult(List.copyOf(rankedPrefix.subList(from, to)), total, page, totalPages);
     }
 
     private String escapeLike(String value) {

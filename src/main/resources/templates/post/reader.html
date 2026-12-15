@@ -46,6 +46,13 @@
                     </a>
                 </span>
             </div>
+            <div th:if="${showVideoFallbackNotice}" class="provenance-note">
+                Bu yazıda yerli güzgüdə bərpa edilə bilməyən video material ola bilər —
+                <a th:if="${post.blog.activityStatus.name() != 'ARCHIVED_ONLY'}"
+                   th:href="${post.canonicalUrl}" target="_blank" rel="noopener noreferrer" class="provenance-link">orijinal mənbəyə ↗</a><span th:if="${post.blog.activityStatus.name() != 'ARCHIVED_ONLY' and post.waybackUrl != null}"> və ya </span><a th:if="${post.waybackUrl != null}"
+                   th:href="${post.waybackUrl}" target="_blank" rel="noopener noreferrer" class="provenance-link">Wayback nüsxəsinə ↗</a>
+                baxa bilərsiniz.
+            </div>
             <div th:if="${post.curationStatus.name() == 'PENDING' and !showTriageBar}" class="provenance-note">
                 Bu yazı hələ <strong>PENDING</strong> statusundadır.
                 <a th:href="@{/admin/triage}" class="provenance-link">Triage növbəsinə qayıt</a>

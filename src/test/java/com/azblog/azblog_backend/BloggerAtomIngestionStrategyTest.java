@@ -74,4 +74,57 @@ class BloggerAtomIngestionStrategyTest {
         assertThat(thumbPost).isNotNull();
         assertThat(thumbPost.coverImageUrl()).isEqualTo("https://1.bp.blogspot.com/s1200/thumb.jpg");
     }
+
+    @Test
+    void summaryOnlyShortPostPrefersFullArticleHtmlWithEmbeddedImagesEvenWhenWordCountMatches() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        IngestionProperties props = new IngestionProperties();
+        String fullPageHtml = """
+                <html lang="az">
+                <body>
+                <div id="Blog1">
+                  <div class="post-body entry-content">
+                    <div class="separator">
+                      <a href="https://blogger.googleusercontent.com/img/b/smiles/s1600/smiles.jpg">
+                        <img src="https://blogger.googleusercontent.com/img/b/smiles/s320/smiles.jpg" width="320" height="162" />
+                      </a>
+                    </div>
+                    <p>İstifadə etmək üçün yeni smayllar təklif edirəm. Təbii ki, əgər indiyədək istifadə olunmayıbsa.</p>
+                  </div>
+                </div>
+                </body>
+                </html>
+                """;
+        IngestionHttpClient stubClient = new IngestionHttpClient(props) {
+            @Override
+            public String fetchUtf8(String url) {
+                return fullPageHtml;
+            }
+        };
+        BloggerAtomIngestionStrategy strategy = new BloggerAtomIngestionStrategy(
+                stubClient, new ContentExtractor(), props, mapper);
+
+        Blog blog = new Blog();
+        blog.setName("Firudin Allahverdi");
+        blog.setAuthor("Firudin Allahverdi");
+        blog.setBaseUrl("https://fallahverdi.blogspot.com/");
+        blog.setIngestMethod(IngestMethod.BLOGGER_ATOM);
+        blog.setHostingMode(HostingMode.EXTERNAL_LINK);
+
+        String summaryOnlyEntryJson = """
+                {
+                  "published": { "$t": "2012-01-08T22:46:00.003Z" },
+                  "title": { "$t": "Smayllar &lt;\\\\" },
+                  "summary": { "$t": "İstifadə etmək üçün yeni smayllar təklif edirəm. Təbii ki, əgər indiyədək istifadə olunmayıbsa." },
+                  "link": [{ "rel": "alternate", "href": "https://fallahverdi.blogspot.com/2012/01/smayllar.html" }],
+                  "media$thumbnail": { "url": "https://blogger.googleusercontent.com/img/b/smiles/s72-c/smiles.jpg" }
+                }
+                """;
+
+        RawPost post = strategy.parseEntry(mapper.readTree(summaryOnlyEntryJson), blog, List.of(), Set.of(), new HashSet<>());
+        assertThat(post).isNotNull();
+        assertThat(post.wordCount()).isEqualTo(13);
+        assertThat(post.bodyMarkdown()).contains("https://blogger.googleusercontent.com/img/b/smiles/s320/smiles.jpg");
+        assertThat(post.bodyMarkdown()).contains("İstifadə etmək üçün yeni smayllar təklif edirəm.");
+    }
 }

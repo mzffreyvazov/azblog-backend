@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.IngestMethod;
+import com.azblog.azblog_backend.media.VideoEmbed;
 import org.jsoup.Jsoup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -173,7 +174,7 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
 
         if (isSummaryOnly) {
             ContentExtractor.ExtractedContent full = tryFetchFullArticle(canonicalUrl, blog);
-            if (full != null && full.wordCount() > extracted.wordCount()) {
+            if (shouldPreferFullArticle(extracted, full)) {
                 extracted = full;
                 String fullCover = extractFirstMarkdownImage(full.markdown());
                 if (fullCover != null) {
@@ -200,6 +201,20 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
                 extracted.wordCount(),
                 tags
         );
+    }
+
+    private boolean shouldPreferFullArticle(ContentExtractor.ExtractedContent summary,
+                                            ContentExtractor.ExtractedContent full) {
+        if (full == null || full.markdown() == null || full.markdown().isBlank()) {
+            return false;
+        }
+        boolean fullHasMedia = full.markdown().contains("![") || VideoEmbed.countInMarkdown(full.markdown()) > 0;
+        if (full.wordCount() >= summary.wordCount() && (full.wordCount() > 0 || fullHasMedia)) {
+            return true;
+        }
+        boolean summaryHasMedia = summary.markdown() != null
+                && (summary.markdown().contains("![") || VideoEmbed.countInMarkdown(summary.markdown()) > 0);
+        return fullHasMedia && !summaryHasMedia && full.wordCount() >= summary.wordCount() / 2;
     }
 
     private ContentExtractor.ExtractedContent tryFetchFullArticle(String canonicalUrl, Blog blog) {
