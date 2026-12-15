@@ -162,15 +162,27 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
         }
 
         String contentHtml = entry.path("content").path("$t").asString("");
-        if (contentHtml.isBlank()) {
+        boolean isSummaryOnly = contentHtml.isBlank();
+        if (isSummaryOnly) {
             contentHtml = entry.path("summary").path("$t").asString("");
         }
 
         ContentExtractor.ExtractedContent extracted =
                 contentExtractor.extractFromFragment(canonicalUrl, contentHtml, false);
+        String coverImageUrl = resolveCoverImage(entry, contentHtml);
+
+        if (isSummaryOnly) {
+            ContentExtractor.ExtractedContent full = tryFetchFullArticle(canonicalUrl, blog);
+            if (full != null && full.wordCount() > extracted.wordCount()) {
+                extracted = full;
+                String fullCover = extractFirstMarkdownImage(full.markdown());
+                if (fullCover != null) {
+                    coverImageUrl = fullCover;
+                }
+            }
+        }
 
         String author = resolveAuthor(entry, blog);
-        String coverImageUrl = resolveCoverImage(entry, contentHtml);
         OffsetDateTime publishedAt = resolvePublishedAt(entry);
         List<String> tags = extractTags(entry);
 
@@ -188,6 +200,37 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
                 extracted.wordCount(),
                 tags
         );
+    }
+
+    private ContentExtractor.ExtractedContent tryFetchFullArticle(String canonicalUrl, Blog blog) {
+        try {
+            Thread.sleep(120L);
+            String pageHtml = httpClient.fetchUtf8(canonicalUrl);
+            if (pageHtml == null || pageHtml.isBlank()) {
+                return null;
+            }
+            return contentExtractor.extractFromHtml(canonicalUrl, pageHtml, blog.getExtractionConfig(), false);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            log.debug("Full-page fetch fallback failed for short-feed post {}: {}", canonicalUrl, e.getMessage());
+            return null;
+        }
+    }
+
+    private String extractFirstMarkdownImage(String markdown) {
+        if (markdown == null || markdown.isBlank()) {
+            return null;
+        }
+        java.util.regex.Matcher m = Pattern.compile("!\\[[^\\]]*\\]\\((https?://[^\\s)]+)").matcher(markdown);
+        while (m.find()) {
+            String url = m.group(1);
+            if (contentExtractor.isUsableImageUrl(url)) {
+                return url;
+            }
+        }
+        return null;
     }
 
     private String resolveFeedEndpoint(Blog blog) {

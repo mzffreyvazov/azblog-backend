@@ -27,6 +27,7 @@ authors:
     aliases:
       - "Elcin Imanov"
       - "Elchin Imanov"
+      - "Davood"
       - "doktormann"
       - "yaram-az"
 
@@ -50,3 +51,68 @@ authors:
     aliases:
       - "BAI Siyasi Araşdırmalar Qrupu"
       - "BRI Political Research Group"
+
+  - display_name: "Ülvi Həsənli"
+    slug: "ulvi-hesenli"
+    aliases:
+      - "Ulvi Hasanli"
+      - "Ülvi Hipermilli"
+      - "Ulvi Hipermilli"
+      - "Hipermilli"
+      - "hipermilli"
+
+  - display_name: "Altay Göyüşov"
+    slug: "altay-goyusov"
+    aliases:
+      - "Altay Geyushev"
+      - "Altay Goyushov"
+      - "Altay Goyusov"
+      - "altaygeyushev"
+
+  - display_name: "Arzu Qeybulla"
+    slug: "arzu-qeybulla"
+    aliases:
+      - "Arzu Geybulla"
+      - "Arzu Geybullayeva"
+      - "Arzu Geybullaeva"
+      - "Flying Carpets and Broken Pipelines"
+
+  - display_name: "Arif Hacılı"
+    slug: "arif-hacili"
+    aliases:
+      - "Arif Hajili"
+      - "Arif Hacili"
+      - "arifhajili"
+
+  - display_name: "Cavanşir Ağamalıyev"
+    slug: "cavansir-agamaliyev"
+    aliases:
+      - "Cavanşir"
+      - "Cavansir"
+      - "Javanshir Aghamaliyev"
+      - "javanshir"
+      - "javan-javan"
+
+  - display_name: "Erkin Qədirli"
+    slug: "erkin-qedirli"
+    aliases:
+      - "Erkin Gadirli"
+      - "Erkin Qadirli"
+      - "erkin13"
+
+  - display_name: "Firudin Allahverdi"
+    slug: "firudin-allahverdi"
+    aliases:
+      - "fallahverdi"
+
+  - display_name: "Janice in Baku"
+    slug: "janice-in-baku"
+    aliases:
+      - "janiceinbaku"
+
+  - display_name: "Kənan Kərimzadə"
+    slug: "kenan-kerimzade"
+    aliases:
+      - "Kanan Karimzada"
+      - "Kenan Kerimzade"
+      - "kanankarim"

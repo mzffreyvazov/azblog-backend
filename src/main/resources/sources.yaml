@@ -80,3 +80,188 @@ sources:
     activity_status: ACTIVE
     mirror_before_date: "2015-01-01"
     requires_triage: true
+
+  - name: "Ülvi Həsənli"
+    author: "Ülvi Həsənli"
+    base_url: "https://hipermilli.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Altay Göyüşov"
+    author: "Altay Göyüşov"
+    base_url: "https://altaygeyushev.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Flying Carpets and Broken Pipelines"
+    author: "Arzu Qeybulla"
+    base_url: "https://flyingcarpetsandbrokenpipelines.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "AmateurGourmets"
+    base_url: "https://amateurgourmets.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Arif Hacılı"
+    author: "Arif Hacılı"
+    base_url: "https://arifhajili.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Bəs bunu bilirdin mi?"
+    base_url: "https://bilirsenmi.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Cavanşir Ağamalıyev"
+    author: "Cavanşir Ağamalıyev"
+    base_url: "https://javan-javan.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Elçin İmanov (Yaram-az)"
+    author: "Elçin İmanov"
+    base_url: "https://yaram-az.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Erkin Qədirli"
+    author: "Erkin Qədirli"
+    base_url: "https://erkin13.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Firudin Allahverdi"
+    author: "Firudin Allahverdi"
+    base_url: "https://fallahverdi.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: ACTIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Janice in Baku"
+    author: "Janice in Baku"
+    base_url: "https://janiceinbaku.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Kənan Kərimzadə"
+    author: "Kənan Kərimzadə"
+    base_url: "https://kanankarim.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"

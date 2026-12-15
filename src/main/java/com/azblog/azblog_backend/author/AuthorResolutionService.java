@@ -58,20 +58,26 @@ public class AuthorResolutionService {
     @Transactional
     public Author resolveForPost(String rawPostAuthor, Blog blog) {
         String blogAuthor = blog != null ? blog.getAuthor() : null;
+        Author managedDefaultAuthor = resolveManagedDefaultAuthor(blog);
         String canonical = contentExtractor.resolveCanonicalAuthor(rawPostAuthor, blogAuthor);
         if (canonical.isBlank() || contentExtractor.isGenericAuthor(canonical)) {
-            if (blog != null && blog.getDefaultAuthor() != null) {
-                return blog.getDefaultAuthor();
-            }
-            return null;
+            return managedDefaultAuthor;
         }
-        if (blog != null && blog.getDefaultAuthor() != null) {
-            Author defaultAuthor = blog.getDefaultAuthor();
-            if (matchesAuthor(canonical, defaultAuthor)) {
-                return ensureAlias(defaultAuthor, canonical);
-            }
+        if (managedDefaultAuthor != null && matchesAuthor(canonical, managedDefaultAuthor)) {
+            return ensureAlias(managedDefaultAuthor, canonical);
         }
         return resolveOrCreate(canonical);
+    }
+
+    private Author resolveManagedDefaultAuthor(Blog blog) {
+        if (blog == null || blog.getDefaultAuthor() == null) {
+            return null;
+        }
+        Long id = blog.getDefaultAuthor().getId();
+        if (id == null) {
+            return blog.getDefaultAuthor();
+        }
+        return authorRepository.findById(id).orElse(null);
     }
 
     @Transactional(readOnly = true)

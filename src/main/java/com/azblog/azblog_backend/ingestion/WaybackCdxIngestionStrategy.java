@@ -358,7 +358,10 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         }
 
         String lowerPath = path.toLowerCase(Locale.ROOT);
-        if (DATE_ARCHIVE_PATH.matcher(lowerPath).matches() || lowerPath.endsWith("/amp")) {
+        if (DATE_ARCHIVE_PATH.matcher(lowerPath).matches()
+                || lowerPath.endsWith("/amp")
+                || lowerPath.endsWith("/search")
+                || lowerPath.endsWith("_archive.html")) {
             return false;
         }
         for (String ext : STATIC_EXTENSIONS) {

@@ -85,7 +85,6 @@ public class AdminTriageController {
     @PostMapping("/ingest-all")
     public String ingestAll(RedirectAttributes redirectAttributes) {
         List<IngestionResult> results = ingestionOrchestrator.ingestAll();
-        postLinkService.resolveAll();
         String summary = results.stream()
                 .map(r -> r.isSuccess()
                         ? String.format("%s: +%d yeni (oxundu: %d)", r.blogName(), r.savedCount(), r.fetchedCount())
@@ -108,7 +107,6 @@ public class AdminTriageController {
         } else {
             result = ingestionOrchestrator.ingestBlog(blogId);
         }
-        postLinkService.resolveAll();
         String msg = result.isSuccess()
                 ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d).",
                         result.blogName(), result.savedCount(), result.fetchedCount(), result.skippedDuplicateCount())
