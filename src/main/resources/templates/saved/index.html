@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Sonra oxu — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+
+<main class="page-main">
+    <div class="saved-header">
+        <div>
+            <h1 class="admin-title">Sonra oxu</h1>
+            <p class="admin-subtitle">
+                Yadda saxladığınız yazılar. Bu siyahı hesab açmadan cari brauzerinizdə saxlanılır.
+            </p>
+        </div>
+        <div class="saved-header-actions">
+            <span id="savedSummary" class="saved-summary" hidden></span>
+            <button type="button" id="savedClearAllBtn" class="btn btn-danger" hidden>Siyahını təmizlə</button>
+        </div>
+    </div>
+
+    <div id="savedLoading" class="empty-state" hidden>
+        <p>Yadda saxlanmış yazılar yüklənir…</p>
+    </div>
+
+    <div id="savedEmpty" class="empty-state" hidden>
+        <h2>Hələ heç bir yazı saxlanmayıb</h2>
+        <p>İstənilən yazı kartındakı və ya oxucu səhifəsindəki əlfəcin işarəsinə klikləyərək yazıları buraya əlavə edə bilərsiniz.</p>
+        <p><a th:href="@{/}" class="btn btn-primary" style="display:inline-flex;align-items:center;margin-top:8px;">Yazılara bax</a></p>
+    </div>
+
+    <div id="savedError" class="flash-banner" hidden>
+        Yazılar yüklənərkən xəta baş verdi. Səhifəni yeniləyib təkrar cəhd edin.
+    </div>
+
+    <section id="savedGrid" class="editorial-grid" aria-label="Yadda saxlanmış yazılar" hidden></section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

@@ -139,8 +139,11 @@ public class TopicService {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
 
-        postTopicRepository.deleteByPostId(postId);
-        postTopicRepository.flush();
+        List<PostTopic> existing = postTopicRepository.findByPostIdWithTopic(postId);
+        if (!existing.isEmpty()) {
+            postTopicRepository.deleteAll(existing);
+            postTopicRepository.flush();
+        }
 
         if (topicSlugs != null && !topicSlugs.isEmpty()) {
             List<String> cleanSlugs = topicSlugs.stream()
@@ -159,7 +162,7 @@ public class TopicService {
                     }
                 }
                 if (!toSave.isEmpty()) {
-                    postTopicRepository.saveAll(toSave);
+                    postTopicRepository.saveAllAndFlush(toSave);
                 }
             }
         }
@@ -170,8 +173,11 @@ public class TopicService {
     public void resetToRuleClassification(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
-        postTopicRepository.deleteByPostId(postId);
-        postTopicRepository.flush();
+        List<PostTopic> existing = postTopicRepository.findByPostIdWithTopic(postId);
+        if (!existing.isEmpty()) {
+            postTopicRepository.deleteAll(existing);
+            postTopicRepository.flush();
+        }
         classifyAndSave(post, false);
     }
 

@@ -7,22 +7,29 @@ import com.azblog.azblog_backend.link.ExternalLinkCheckService;
 import com.azblog.azblog_backend.link.PostLinkService;
 import com.azblog.azblog_backend.media.MediaBackfillService;
 import com.azblog.azblog_backend.post.CurationStatus;
+import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Controller
@@ -64,9 +71,12 @@ public class AdminTriageController {
     @GetMapping("/triage")
     public String triage(@RequestParam(name = "status", defaultValue = "PENDING") CurationStatus status,
                          @RequestParam(name = "author", required = false) String author,
+                         @RequestParam(name = "page", defaultValue = "1") int page,
                          Model model) {
         String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
-        List<Post> posts = triageService.getPostsByStatusAndAuthor(status, cleanAuthor);
+        FeedPage triagePage = triageService.getPostsPage(status, cleanAuthor, page);
+        List<Post> posts = triagePage.posts();
+        model.addAttribute("triagePage", triagePage);
         model.addAttribute("posts", posts);
         model.addAttribute("allTopics", topicService.getAllTopics());
         model.addAttribute("manualTopicPostIds", triageService.getManualTopicPostIds(posts));
@@ -173,67 +183,193 @@ public class AdminTriageController {
     }
 
     @PostMapping("/triage/{id}/publish")
-    public String publish(@PathVariable("id") Long id,
+    public Object publish(@PathVariable("id") Long id,
                           @RequestParam(name = "curatorNote", required = false) String curatorNote,
                           @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
                           @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                          @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                          @RequestParam(name = "returnTo", required = false) String returnTo,
+                          @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
                           RedirectAttributes redirectAttributes) {
-        Post post = triageService.updateStatus(id, CurationStatus.PUBLISHED, curatorNote);
-        redirectAttributes.addFlashAttribute("flashMessage", "Dərc edildi: " + post.getTitle());
-        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+        return handleStatusChange(id, CurationStatus.PUBLISHED, "Dərc edildi: ",
+                curatorNote, returnStatus, returnAuthor, returnPage, returnTo, requestedWith, redirectAttributes);
     }
 
     @PostMapping("/triage/{id}/feature")
-    public String feature(@PathVariable("id") Long id,
+    public Object feature(@PathVariable("id") Long id,
                           @RequestParam(name = "curatorNote", required = false) String curatorNote,
                           @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
                           @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                          @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                          @RequestParam(name = "returnTo", required = false) String returnTo,
+                          @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
                           RedirectAttributes redirectAttributes) {
-        Post post = triageService.updateStatus(id, CurationStatus.FEATURED, curatorNote);
-        redirectAttributes.addFlashAttribute("flashMessage", "Seçilmiş kimi dərc edildi: " + post.getTitle());
-        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+        return handleStatusChange(id, CurationStatus.FEATURED, "Seçilmiş kimi dərc edildi: ",
+                curatorNote, returnStatus, returnAuthor, returnPage, returnTo, requestedWith, redirectAttributes);
     }
 
     @PostMapping("/triage/{id}/reject")
-    public String reject(@PathVariable("id") Long id,
+    public Object reject(@PathVariable("id") Long id,
                          @RequestParam(name = "curatorNote", required = false) String curatorNote,
                          @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
                          @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                         @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                         @RequestParam(name = "returnTo", required = false) String returnTo,
+                         @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
                          RedirectAttributes redirectAttributes) {
-        Post post = triageService.updateStatus(id, CurationStatus.REJECTED, curatorNote);
-        redirectAttributes.addFlashAttribute("flashMessage", "Rədd edildi: " + post.getTitle());
-        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+        return handleStatusChange(id, CurationStatus.REJECTED, "Rədd edildi: ",
+                curatorNote, returnStatus, returnAuthor, returnPage, returnTo, requestedWith, redirectAttributes);
+    }
+
+    private Object handleStatusChange(Long id,
+                                      CurationStatus newStatus,
+                                      String messagePrefix,
+                                      String curatorNote,
+                                      CurationStatus returnStatus,
+                                      String returnAuthor,
+                                      int returnPage,
+                                      String returnTo,
+                                      String requestedWith,
+                                      RedirectAttributes redirectAttributes) {
+        Optional<Long> nextPostId = "reader".equalsIgnoreCase(returnTo)
+                ? triageService.findNextReadablePostId(returnStatus, returnAuthor, id)
+                : Optional.empty();
+
+        Post post = triageService.updateStatus(id, newStatus, curatorNote);
+        String message = messagePrefix + post.getTitle();
+
+        if (isAjax(requestedWith)) {
+            Map<String, Long> counts = toStringKeyedCounts(triageService.getStatusCounts(returnAuthor));
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("ok", true);
+            body.put("postId", post.getId());
+            body.put("title", post.getTitle());
+            body.put("newStatus", newStatus.name());
+            body.put("message", message);
+            body.put("statusCounts", counts);
+            return ResponseEntity.ok(body);
+        }
+
+        if ("reader".equalsIgnoreCase(returnTo)) {
+            if (nextPostId.isPresent()) {
+                redirectAttributes.addFlashAttribute("flashMessage", message);
+                return "redirect:" + buildReaderRedirectUrl(nextPostId.get(), returnStatus, returnAuthor, returnPage);
+            }
+            redirectAttributes.addFlashAttribute("flashMessage", message + " (növbədə başqa yerli nüsxə qalmadı)");
+            return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor, returnPage);
+        }
+
+        redirectAttributes.addFlashAttribute("flashMessage", message);
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor, returnPage);
     }
 
     @PostMapping("/triage/{id}/topics")
-    public String updateTopics(@PathVariable("id") Long id,
+    public Object updateTopics(@PathVariable("id") Long id,
                                @RequestParam(name = "topicSlugs", required = false) List<String> topicSlugs,
                                @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
                                @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                               @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                               @RequestParam(name = "returnTo", required = false) String returnTo,
+                               @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
                                RedirectAttributes redirectAttributes) {
         Post post = topicService.updateManualTopics(id, topicSlugs == null ? List.of() : topicSlugs);
-        redirectAttributes.addFlashAttribute("flashMessage", "Mövzular yeniləndi: " + post.getTitle());
-        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+        String message = "Mövzular yeniləndi: " + post.getTitle();
+        if (isAjax(requestedWith)) {
+            List<Topic> updated = topicService.getTopicsByPostIds(List.of(id)).getOrDefault(id, List.of());
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("ok", true);
+            body.put("postId", post.getId());
+            body.put("message", message);
+            body.put("topics", updated.stream().map(Topic::getNameAz).toList());
+            body.put("topicItems", updated.stream()
+                    .map(t -> Map.of("slug", t.getSlug(), "nameAz", t.getNameAz()))
+                    .toList());
+            return ResponseEntity.ok(body);
+        }
+        redirectAttributes.addFlashAttribute("flashMessage", message);
+        if ("reader".equalsIgnoreCase(returnTo)) {
+            return "redirect:" + buildReaderRedirectUrl(id, returnStatus, returnAuthor, returnPage);
+        }
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor, returnPage);
+    }
+
+    @PostMapping("/triage/{id}/tags")
+    public Object updateTags(@PathVariable("id") Long id,
+                             @RequestParam(name = "tags", required = false) String tags,
+                             @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
+                             @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                             @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                             @RequestParam(name = "returnTo", required = false) String returnTo,
+                             @RequestHeader(name = "X-Requested-With", required = false) String requestedWith,
+                             RedirectAttributes redirectAttributes) {
+        Post post = triageService.updateTags(id, tags);
+        String message = "Teqlər yeniləndi: " + post.getTitle();
+        if (isAjax(requestedWith)) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("ok", true);
+            body.put("postId", post.getId());
+            body.put("message", message);
+            body.put("tags", post.getTagList());
+            return ResponseEntity.ok(body);
+        }
+        redirectAttributes.addFlashAttribute("flashMessage", message);
+        if ("reader".equalsIgnoreCase(returnTo)) {
+            return "redirect:" + buildReaderRedirectUrl(id, returnStatus, returnAuthor, returnPage);
+        }
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor, returnPage);
     }
 
     @PostMapping("/triage/{id}/repair-media")
     public String repairPostMedia(@PathVariable("id") Long id,
                                   @RequestParam(name = "returnStatus", defaultValue = "PENDING") CurationStatus returnStatus,
                                   @RequestParam(name = "returnAuthor", required = false) String returnAuthor,
+                                  @RequestParam(name = "returnPage", defaultValue = "1") int returnPage,
+                                  @RequestParam(name = "returnTo", required = false) String returnTo,
                                   RedirectAttributes redirectAttributes) {
         MediaBackfillService.PostRepairSummary summary = mediaBackfillService.repairPostMedia(id);
         redirectAttributes.addFlashAttribute("flashMessage",
                 String.format("Şəkillər bərpa edildi (“%s”): %d şəkil saxlandı, %d xəta.",
                         summary.postTitle(), summary.storedImages(), summary.failedImages()));
-        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor);
+        if ("reader".equalsIgnoreCase(returnTo)) {
+            return "redirect:" + buildReaderRedirectUrl(id, returnStatus, returnAuthor, returnPage);
+        }
+        return "redirect:" + buildTriageRedirectUrl(returnStatus, returnAuthor, returnPage);
     }
 
-    private String buildTriageRedirectUrl(CurationStatus status, String author) {
+    private boolean isAjax(String requestedWith) {
+        return "XMLHttpRequest".equalsIgnoreCase(requestedWith);
+    }
+
+    private Map<String, Long> toStringKeyedCounts(Map<CurationStatus, Long> counts) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        for (CurationStatus st : CurationStatus.values()) {
+            result.put(st.name(), counts.getOrDefault(st, 0L));
+        }
+        return result;
+    }
+
+    private String buildTriageRedirectUrl(CurationStatus status, String author, int page) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/admin/triage")
                 .queryParam("status", status.name());
         if (author != null && !author.isBlank()) {
             builder.queryParam("author", author.trim());
         }
+        if (page > 1) {
+            builder.queryParam("page", page);
+        }
         return builder.encode(StandardCharsets.UTF_8).toUriString();
+    }
+
+    private String buildReaderRedirectUrl(Long postId, CurationStatus status, String author, int page) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromPath("/posts/{id}")
+                .queryParam("fromTriage", "1")
+                .queryParam("status", status.name());
+        if (author != null && !author.isBlank()) {
+            builder.queryParam("author", author.trim());
+        }
+        if (page > 1) {
+            builder.queryParam("page", page);
+        }
+        return builder.buildAndExpand(postId).encode(StandardCharsets.UTF_8).toUriString();
     }
 }

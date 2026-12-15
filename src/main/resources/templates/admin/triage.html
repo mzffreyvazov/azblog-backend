@@ -19,9 +19,12 @@
         Əməliyyat tamamlandı.
     </div>
 
-    <section class="sources-panel" aria-label="Mənbələr">
+    <details class="sources-panel" aria-label="Mənbələr">
+        <summary class="sources-panel-summary">
+            <span class="sources-panel-title" th:text="'Qeydiyyatlı Mənbələr (' + ${#lists.size(blogs)} + ')'">Qeydiyyatlı Mənbələr</span>
+            <span class="sources-panel-hint">İdarə etmək üçün aç ▾</span>
+        </summary>
         <div class="sources-panel-head">
-            <h2>Qeydiyyatlı Mənbələr</h2>
             <form th:action="@{/admin/triage/refresh-metadata}" method="post">
                 <button type="submit" class="btn">Mövzu və müəllifləri yenilə</button>
             </form>
@@ -59,26 +62,34 @@
                 </div>
             </div>
         </div>
-    </section>
+    </details>
 
     <div class="triage-toolbar">
         <div class="status-tabs" role="tablist">
             <a th:href="@{/admin/triage(status='PENDING', author=${activeAuthor != '' ? activeAuthor : null})}"
                class="status-tab"
-               th:classappend="${activeStatus.name() == 'PENDING'} ? ' is-active' : ''"
-               th:text="'Yoxlama gözləyənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PENDING)} + ')'">Yoxlama gözləyənlər</a>
+               data-status-tab="PENDING"
+               th:classappend="${activeStatus.name() == 'PENDING'} ? ' is-active' : ''">
+                Yoxlama gözləyənlər (<span class="status-tab-count" th:text="${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PENDING)}">0</span>)
+            </a>
             <a th:href="@{/admin/triage(status='PUBLISHED', author=${activeAuthor != '' ? activeAuthor : null})}"
                class="status-tab"
-               th:classappend="${activeStatus.name() == 'PUBLISHED'} ? ' is-active' : ''"
-               th:text="'Dərc edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PUBLISHED)} + ')'">Dərc edilənlər</a>
+               data-status-tab="PUBLISHED"
+               th:classappend="${activeStatus.name() == 'PUBLISHED'} ? ' is-active' : ''">
+                Dərc edilənlər (<span class="status-tab-count" th:text="${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).PUBLISHED)}">0</span>)
+            </a>
             <a th:href="@{/admin/triage(status='FEATURED', author=${activeAuthor != '' ? activeAuthor : null})}"
                class="status-tab"
-               th:classappend="${activeStatus.name() == 'FEATURED'} ? ' is-active' : ''"
-               th:text="'Seçilmişlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).FEATURED)} + ')'">Seçilmişlər</a>
+               data-status-tab="FEATURED"
+               th:classappend="${activeStatus.name() == 'FEATURED'} ? ' is-active' : ''">
+                Seçilmişlər (<span class="status-tab-count" th:text="${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).FEATURED)}">0</span>)
+            </a>
             <a th:href="@{/admin/triage(status='REJECTED', author=${activeAuthor != '' ? activeAuthor : null})}"
                class="status-tab"
-               th:classappend="${activeStatus.name() == 'REJECTED'} ? ' is-active' : ''"
-               th:text="'Rədd edilənlər (' + ${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).REJECTED)} + ')'">Rədd edilənlər</a>
+               data-status-tab="REJECTED"
+               th:classappend="${activeStatus.name() == 'REJECTED'} ? ' is-active' : ''">
+                Rədd edilənlər (<span class="status-tab-count" th:text="${statusCounts.get(T(com.azblog.azblog_backend.post.CurationStatus).REJECTED)}">0</span>)
+            </a>
         </div>
 
         <div class="author-filter" id="authorFilter">
@@ -134,8 +145,8 @@
         <p th:text="${activeAuthor != ''} ? 'Seçilmiş müəllif üçün bu statusda yazı tapılmadı.' : 'Yuxarıdakı düymələrlə mənbələrdən yeni yazıları çəkə və ya digər növbələrə baxa bilərsiniz.'"></p>
     </div>
 
-    <div th:if="${!#lists.isEmpty(posts)}" class="triage-queue">
-        <div th:each="post : ${posts}" class="triage-item">
+    <div th:if="${!#lists.isEmpty(posts)}" class="triage-queue" th:attr="data-active-status=${activeStatus.name()}">
+        <div th:each="post : ${posts}" class="triage-item" th:attr="data-post-id=${post.id}">
             <div>
                 <div class="triage-kicker">
                     <span th:if="${post.flaggedForReview}" class="noteworthy-badge">/ yoxlama</span>
@@ -153,16 +164,19 @@
                 <h3 class="triage-title" th:text="${post.title}">Başlıq</h3>
                 <p class="triage-excerpt" th:text="${post.excerpt}">Qısa məzmun</p>
                 <div class="triage-topics-row">
-                    <span th:each="t : ${post.canonicalTopics}"
-                          class="triage-topic-pill"
-                          th:text="${t.nameAz}">Mövzu</span>
-                    <span th:if="${manualTopicPostIds.contains(post.id)}"
-                          class="triage-topic-manual">əl ilə</span>
+                    <span class="triage-topics-pills">
+                        <span th:each="t : ${post.canonicalTopics}"
+                              class="triage-topic-pill"
+                              th:text="${t.nameAz}">Mövzu</span>
+                        <span th:if="${manualTopicPostIds.contains(post.id)}"
+                              class="triage-topic-manual">əl ilə</span>
+                    </span>
                     <details class="triage-topics-editor">
                         <summary>Mövzuları redaktə et</summary>
                         <form th:action="@{/admin/triage/{id}/topics(id=${post.id})}" method="post" class="triage-topics-form">
                             <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
                             <input type="hidden" name="returnAuthor" th:value="${activeAuthor}">
+                            <input type="hidden" name="returnPage" th:value="${triagePage.page()}">
                             <div class="triage-topic-grid">
                                 <label th:each="t : ${allTopics}" class="triage-topic-checkbox">
                                     <input type="checkbox"
@@ -178,7 +192,7 @@
                 </div>
                 <div class="triage-links">
                     <a th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR'}"
-                       th:href="@{/posts/{id}(id=${post.id})}">Yerli oxucu nüsxəsinə bax</a>
+                       th:href="@{/posts/{id}(id=${post.id}, fromTriage='1', status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${triagePage.page() > 1 ? triagePage.page() : null})}">Yerli oxucu nüsxəsinə bax</a>
                     <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
                        th:href="${post.canonicalUrl}" target="_blank" rel="noopener noreferrer">Orijinal keçid ↗</a>
                     <a th:if="${post.waybackUrl != null}"
@@ -189,6 +203,7 @@
             <form class="triage-actions" method="post">
                 <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
                 <input type="hidden" name="returnAuthor" th:value="${activeAuthor}">
+                <input type="hidden" name="returnPage" th:value="${triagePage.page()}">
                 <input type="text"
                        name="curatorNote"
                        class="note-input"
@@ -197,12 +212,15 @@
                 <div class="action-btn-row">
                     <button type="submit"
                             th:formaction="@{/admin/triage/{id}/publish(id=${post.id})}"
+                            data-triage-action="PUBLISH"
                             class="btn btn-primary">Publish</button>
                     <button type="submit"
                             th:formaction="@{/admin/triage/{id}/feature(id=${post.id})}"
+                            data-triage-action="FEATURE"
                             class="btn btn-accent">Feature</button>
                     <button type="submit"
                             th:formaction="@{/admin/triage/{id}/reject(id=${post.id})}"
+                            data-triage-action="REJECT"
                             class="btn btn-danger">Reject</button>
                 </div>
                 <button type="submit"
@@ -212,6 +230,34 @@
             </form>
         </div>
     </div>
+
+    <nav th:if="${triagePage.totalPages() > 1}" class="pagination-bar" aria-label="Triage səhifələmə">
+        <a th:if="${triagePage.hasPrevious()}"
+           th:href="@{/admin/triage(status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${triagePage.page() - 1 > 1 ? triagePage.page() - 1 : null})}"
+           class="page-link">← Əvvəlki</a>
+        <span th:if="${!triagePage.hasPrevious()}" class="page-link is-disabled">← Əvvəlki</span>
+
+        <span class="page-status" th:text="'Səhifə ' + ${triagePage.page()} + ' / ' + ${triagePage.totalPages()}">Səhifə 1 / 2</span>
+
+        <th:block th:each="p : ${triagePage.pageNumbers()}">
+            <span th:if="${p == null}" class="page-ellipsis page-num">…</span>
+            <a th:if="${p != null and p != triagePage.page()}"
+               th:href="@{/admin/triage(status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${p > 1 ? p : null})}"
+               class="page-link page-num"
+               th:text="${p}">1</a>
+            <span th:if="${p != null and p == triagePage.page()}"
+                  class="page-link is-active page-num"
+                  aria-current="page"
+                  th:text="${p}">1</span>
+        </th:block>
+
+        <a th:if="${triagePage.hasNext()}"
+           th:href="@{/admin/triage(status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${triagePage.page() + 1})}"
+           class="page-link">Növbəti →</a>
+        <span th:if="${!triagePage.hasNext()}" class="page-link is-disabled">Növbəti →</span>
+    </nav>
+
+    <div id="triageToast" class="triage-toast" role="status" aria-live="polite" hidden></div>
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
@@ -286,6 +332,119 @@
         if (e.key === 'Escape' && !menu.hidden) {
             closeMenu();
             trigger.focus();
+        }
+    });
+})();
+
+(function () {
+    const queue = document.querySelector('.triage-queue');
+    const toast = document.getElementById('triageToast');
+    if (!queue) return;
+
+    const activeStatus = queue.getAttribute('data-active-status') || '';
+    let toastTimer = null;
+
+    function showToast(msg, isError) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.toggle('is-error', Boolean(isError));
+        toast.hidden = false;
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            toast.hidden = true;
+        }, 3200);
+    }
+
+    function updateStatusCounts(counts) {
+        if (!counts) return;
+        document.querySelectorAll('.status-tab[data-status-tab]').forEach(function (tab) {
+            const key = tab.getAttribute('data-status-tab');
+            const badge = tab.querySelector('.status-tab-count');
+            if (badge && Object.prototype.hasOwnProperty.call(counts, key)) {
+                badge.textContent = counts[key];
+            }
+        });
+    }
+
+    queue.addEventListener('submit', async function (e) {
+        const form = e.target;
+        const submitter = e.submitter;
+
+        // Handle Publish / Feature / Reject in place without page reload or scroll jump
+        if (form.classList.contains('triage-actions') && submitter && submitter.hasAttribute('data-triage-action')) {
+            e.preventDefault();
+            const actionUrl = submitter.getAttribute('formaction') || form.getAttribute('action');
+            if (!actionUrl) return;
+
+            const item = form.closest('.triage-item');
+            const buttons = form.querySelectorAll('button');
+            buttons.forEach(b => { b.disabled = true; });
+
+            try {
+                const resp = await fetch(actionUrl, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+                updateStatusCounts(data.statusCounts);
+                showToast(data.message || 'Yeniləndi.', false);
+
+                if (item && data.newStatus && data.newStatus !== activeStatus) {
+                    item.classList.add('is-removing');
+                    setTimeout(function () {
+                        item.remove();
+                    }, 180);
+                } else {
+                    buttons.forEach(b => { b.disabled = false; });
+                }
+            } catch (err) {
+                buttons.forEach(b => { b.disabled = false; });
+                showToast('Xəta baş verdi. Yenidən cəhd edin.', true);
+            }
+            return;
+        }
+
+        // Handle inline topic edits in place too
+        if (form.classList.contains('triage-topics-form')) {
+            e.preventDefault();
+            const actionUrl = form.getAttribute('action');
+            if (!actionUrl) return;
+            const saveBtn = form.querySelector('button[type="submit"]');
+            if (saveBtn) saveBtn.disabled = true;
+
+            try {
+                const resp = await fetch(actionUrl, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+                const row = form.closest('.triage-topics-row');
+                const pills = row ? row.querySelector('.triage-topics-pills') : null;
+                if (pills && Array.isArray(data.topics)) {
+                    pills.innerHTML = '';
+                    data.topics.forEach(function (name) {
+                        const span = document.createElement('span');
+                        span.className = 'triage-topic-pill';
+                        span.textContent = name;
+                        pills.appendChild(span);
+                    });
+                    const manual = document.createElement('span');
+                    manual.className = 'triage-topic-manual';
+                    manual.textContent = 'əl ilə';
+                    pills.appendChild(manual);
+                }
+                const details = form.closest('details');
+                if (details) details.open = false;
+                showToast(data.message || 'Mövzular yeniləndi.', false);
+            } catch (err) {
+                showToast('Mövzular saxlanarkən xəta baş verdi.', true);
+            } finally {
+                if (saveBtn) saveBtn.disabled = false;
+            }
         }
     });
 })();

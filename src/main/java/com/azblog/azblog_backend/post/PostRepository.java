@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.post;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -150,6 +151,57 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """)
     List<Object[]> findPublicSourceCountsForAuthor(@Param("authorId") Long authorId,
                                                    @Param("statuses") Collection<CurationStatus> statuses);
+
+    @Query("""
+            SELECT p.id FROM Post p
+            WHERE p.curationStatus = :status
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC, p.id DESC
+            """)
+    List<Long> findTriagePostIdsByStatus(@Param("status") CurationStatus status, Pageable pageable);
+
+    @Query("""
+            SELECT p.id FROM Post p
+            JOIN p.blog b
+            LEFT JOIN p.authorEntity a
+            WHERE p.curationStatus = :status
+              AND LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC, p.id DESC
+            """)
+    List<Long> findTriagePostIdsByStatusAndEffectiveAuthor(@Param("status") CurationStatus status,
+                                                           @Param("author") String author,
+                                                           Pageable pageable);
+
+    @Query("""
+            SELECT p.id FROM Post p
+            WHERE p.curationStatus = :status
+              AND EXISTS (SELECT 1 FROM ArchivedBody ab WHERE ab.postId = p.id)
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC, p.id DESC
+            """)
+    List<Long> findReadableTriagePostIdsByStatus(@Param("status") CurationStatus status);
+
+    @Query("""
+            SELECT p.id FROM Post p
+            JOIN p.blog b
+            LEFT JOIN p.authorEntity a
+            WHERE p.curationStatus = :status
+              AND LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+              AND EXISTS (SELECT 1 FROM ArchivedBody ab WHERE ab.postId = p.id)
+            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC, p.id DESC
+            """)
+    List<Long> findReadableTriagePostIdsByStatusAndEffectiveAuthor(@Param("status") CurationStatus status,
+                                                                   @Param("author") String author);
+
+    @Query("SELECT p.curationStatus, COUNT(p) FROM Post p GROUP BY p.curationStatus")
+    List<Object[]> countGroupedByCurationStatus();
+
+    @Query("""
+            SELECT p.curationStatus, COUNT(p) FROM Post p
+            JOIN p.blog b
+            LEFT JOIN p.authorEntity a
+            WHERE LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
+            GROUP BY p.curationStatus
+            """)
+    List<Object[]> countGroupedByCurationStatusAndEffectiveAuthor(@Param("author") String author);
 
     long countByCurationStatus(CurationStatus status);
 }

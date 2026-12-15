@@ -13,6 +13,7 @@ import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicRepository;
 import com.azblog.azblog_backend.topic.TopicService;
+import com.azblog.azblog_backend.triage.TriageService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -34,6 +35,7 @@ public class FeedController {
     private final AuthorResolutionService authorResolutionService;
     private final AzDateFormatter azDateFormatter;
     private final PlaceholderBannerService placeholderBannerService;
+    private final TriageService triageService;
 
     public FeedController(PostService postService,
                           BlogRepository blogRepository,
@@ -41,7 +43,8 @@ public class FeedController {
                           TopicRepository topicRepository,
                           AuthorResolutionService authorResolutionService,
                           AzDateFormatter azDateFormatter,
-                          PlaceholderBannerService placeholderBannerService) {
+                          PlaceholderBannerService placeholderBannerService,
+                          TriageService triageService) {
         this.postService = postService;
         this.blogRepository = blogRepository;
         this.topicService = topicService;
@@ -49,6 +52,7 @@ public class FeedController {
         this.authorResolutionService = authorResolutionService;
         this.azDateFormatter = azDateFormatter;
         this.placeholderBannerService = placeholderBannerService;
+        this.triageService = triageService;
     }
 
     @ModelAttribute("azDates")
@@ -116,6 +120,17 @@ public class FeedController {
         return "feed/index";
     }
 
+    @GetMapping("/saved")
+    public String saved(Model model) {
+        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        model.addAttribute("activeMode", "saved");
+        model.addAttribute("activeSource", "");
+        model.addAttribute("activeTopic", "");
+        model.addAttribute("activeAuthor", "");
+        model.addAttribute("query", "");
+        return "saved/index";
+    }
+
     @GetMapping("/authors")
     public String authors(Model model) {
         model.addAttribute("authors", postService.getPublicAuthors());
@@ -158,22 +173,46 @@ public class FeedController {
     }
 
     @GetMapping("/posts/{id}")
-    public String reader(@PathVariable("id") Long id, Model model) {
+    public String reader(@PathVariable("id") Long id,
+                         @RequestParam(name = "fromTriage", defaultValue = "false") boolean fromTriage,
+                         @RequestParam(name = "status", required = false) CurationStatus triageStatusParam,
+                         @RequestParam(name = "author", required = false) String triageAuthorParam,
+                         @RequestParam(name = "page", defaultValue = "1") int triagePageParam,
+                         Model model) {
         PostService.ArchivedPostView view = postService.getArchivedPostForReader(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
         Post post = view.post();
-        if (post.getCurationStatus() == CurationStatus.REJECTED) {
+        if (post.getCurationStatus() == CurationStatus.REJECTED && !fromTriage) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
         }
         if (post.getEffectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
             return "redirect:" + post.getCanonicalUrl();
         }
 
+        boolean showTriageBar = fromTriage || post.getCurationStatus() == CurationStatus.PENDING;
+        CurationStatus triageStatus = triageStatusParam != null ? triageStatusParam : post.getCurationStatus();
+        String cleanTriageAuthor = triageAuthorParam != null && !triageAuthorParam.isBlank()
+                ? triageAuthorParam.trim() : "";
+        int safeTriagePage = Math.max(1, triagePageParam);
+        Long nextTriagePostId = showTriageBar
+                ? triageService.findNextReadablePostId(triageStatus, cleanTriageAuthor, post.getId()).orElse(null)
+                : null;
+
         model.addAttribute("post", post);
         model.addAttribute("archivedBody", view.archivedBody());
         model.addAttribute("renderedHtml", view.renderedHtml());
         model.addAttribute("backlinks", view.backlinks());
+        model.addAttribute("showTriageBar", showTriageBar);
+        model.addAttribute("fromTriage", fromTriage);
+        model.addAttribute("triageStatus", triageStatus);
+        model.addAttribute("triageAuthor", cleanTriageAuthor);
+        model.addAttribute("triagePage", safeTriagePage);
+        model.addAttribute("nextTriagePostId", nextTriagePostId);
+        if (showTriageBar) {
+            model.addAttribute("allTopics", topicService.getAllTopics());
+            model.addAttribute("isManualTopics", !triageService.getManualTopicPostIds(List.of(post)).isEmpty());
+        }
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "archive");
         model.addAttribute("activeSource", "");

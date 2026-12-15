@@ -4,17 +4,17 @@
 >
 > **Companion docs:**
 > - [PRD.md](./PRD.md) — full product vision & core architecture
-> - [SOURCES_BACKLOG.md](./SOURCES_BACKLOG.md) — 75 tracked Azerbaijani blog sources (5 fetched, 70 in backlog)
+> - [SOURCES_BACKLOG.md](./SOURCES_BACKLOG.md) — 75 tracked Azerbaijani blog sources (17 fetched, 58 in backlog)
 > - [FEATURE_IDEAS.md](./FEATURE_IDEAS.md) — deeper design notes & implementation status behind each feature
 >
 > **Milestone Documentation Rule:** After completing each major milestone or sprint, update `ROADMAP.md`, `SOURCES_BACKLOG.md`, `FEATURE_IDEAS.md`, and `PRD.md` with exact live database counts (sources, posts, unique authors, preserved images) and completion statuses.
 
 ---
 
-## Current State (Completed — Phase 1 Vertical Slice + Sprint 1 + Sprint 2)
+## Current State (Completed — Phase 1 Vertical Slice + Sprint 1 + Sprint 2; Sprint 3 in progress)
 
-- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` + `pg_trgm` via `compose.yaml`), Flyway (`V1`–`V5`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
-- **Packages (`com.azblog.azblog_backend`):** `author`, `blog`, `ingestion`, `media`, `post`, `topic`, `triage`, `web`.
+- **Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17 (`pgvector/pgvector:pg17` + `pg_trgm` via `compose.yaml`), Flyway (`V1`–`V8`), Thymeleaf + custom editorial CSS (`editorial.css`), default port `8888` (`SERVER_PORT`).
+- **Packages (`com.azblog.azblog_backend`):** `author`, `blog`, `ingestion`, `link`, `media`, `post`, `topic`, `triage`, `web`.
 - **Working Ingestion Strategies:**
   - `RssIngestionStrategy` (ROME + Readability4J + `og:image`)
   - `WordPressApiIngestionStrategy` (`/wp-json/wp/v2/posts?_embed=1` + Yoast author/media + `exclude_url_patterns`)
@@ -34,12 +34,25 @@
   - 13 curated canonical Azerbaijani topics (`Siyasət`, `Cəmiyyət`, `İqtisadiyyat`, `Tarix`, `Ədəbiyyat`, `Mədəniyyət`, `Kino & Musiqi`, `Fəlsəfə`, `Təhsil`, `Media`, `Texnologiya`, `Fotoqrafiya`, `Fərdi esse`) populated by rule-based `TopicClassifier` on ingest and startup backfill (`495` assignments across `340/340` posts), with clickable topic pills on `/` and `/posts/{id}` and curator `MANUAL` overrides in `/admin/triage`.
   - Upgraded PostgreSQL keyword search (`FeedQueryRepository`: `az_normalize` + `pg_trgm` `word_similarity` + weighted `tsvector`/`ts_rank_cd` + `LIKE`) across title, excerpt, `raw_text`, author/aliases, and canonical topics, with combined filters (`mode`, `source`, `topic`, `author`, `q`) and editorial pagination (`24` posts/page).
   - Unified `authors` table seeded via `authors.yaml` (`AuthorSeeder` + `AuthorResolutionService` + `Sprint2BackfillRunner`) with dedicated `GET /authors/{slug}` profile pages (bio, active years, source badges, public external links, scoped topic filter, paginated writings; `private_contact_info` and `outreach_status` never exposed publicly).
-- **Currently Onboarded Data (5 / 75 sources — 340 posts, 247 public, 93 triage, 230 mirrored bodies, 36 unified authors [33 public + 3 pre-seeded backlog], 495 topic assignments, 400 stored local images):**
-  1. **Baku Research Institute** (`WORDPRESS_API`, `ACTIVE`, `EXTERNAL_LINK`) — **100** posts (`100` public, `23` unique authors; live hotlinks kept).
-  2. **Əli Novruzov** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **155** posts (`75` public, `80` in triage, `155` mirrored, `1` author, `46` stored / `53` failed images).
-  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `ARCHIVED_MIRROR`) — **28** posts (`25` public, `3` in triage, `28` mirrored, `8` unique authors, `23` stored / `7` failed images).
-  4. **İlkin Hacıyev** (`BLOGGER_ATOM` + `archive_backfill: true`, `DORMANT_LIVE`, hybrid pre-2015 mirror) — **17** posts (`13` public, `4` in triage, `16` mirrored, `1` author, `39` stored / `0` failed images).
-  5. **Araz Yusubov** (`WORDPRESS_COM_API`, `ACTIVE`, hybrid pre-2015 mirror) — **40** posts (`34` public, `6` in triage, `31` pre-2015 mirrored, `1` author, `292` stored / `0` failed images).
+- **Currently Onboarded Data (17 / 75 sources — 1,727 posts, 955 public, 769 in triage, 3 rejected, 1,482 mirrored bodies, 44 unified authors, 2,070 topic assignments, 1,365 stored local images, 1,501 tracked outbound links — live DB, `2026-12-15`):**
+  1. **Baku Research Institute** (`WORDPRESS_API`, `ACTIVE`, `EXTERNAL_LINK`) — **100** posts (`100` public, `23` authors; live hotlinks kept).
+  2. **Əli Novruzov** (`WAYBACK_CDX`, `ARCHIVED_ONLY`) — **155** posts (`81` public, `73` triage).
+  3. **Rasional** (`WAYBACK_CDX`, `ARCHIVED_ONLY`, `wayback_to: 20220301`) — **28** posts (`25` public, `2` triage).
+  4. **İlkin Hacıyev** (`BLOGGER_ATOM` + Wayback, `DORMANT_LIVE`) — **17** posts (`13` public, `4` triage).
+  5. **Araz Yusubov** (`WORDPRESS_COM_API`, `ACTIVE`, hybrid) — **40** posts (`38` public, `2` triage).
+  6. **Ülvi Həsənli** (`hipermilli.blogspot.com`, Blogger + Wayback ✅) — **32** posts (`23` public, `9` triage).
+  7. **Altay Göyüşov** (Blogger + Wayback ✅ `+1` recovered) — **5** posts (`4` public, `1` triage).
+  8. **Flying Carpets and Broken Pipelines** (*Arzu Qeybulla*, Blogger, Wayback ⏳) — **653** posts (`423` public, `230` triage).
+  9. **AmateurGourmets** (Blogger + Wayback ✅) — **20** posts (`20` public).
+  10. **Arif Hacılı** (Blogger + Wayback ✅ `+3` recovered) — **9** posts (`3` public, `6` triage).
+  11. **Bəs bunu bilirdin mi?** (Blogger + Wayback ✅) — **18** posts (`15` public, `3` triage).
+  12. **Cavanşir Ağamalıyev** (Blogger + Wayback ✅) — **16** posts (`6` public, `10` triage).
+  13. **Elçin İmanov (Yaram-az)** (Blogger + Wayback ✅) — **20** posts (`14` public, `6` triage).
+  14. **Erkin Qədirli** (Blogger + Wayback ✅ `+1`, short-feed fallback) — **29** posts (`26` public, `3` triage).
+  15. **Firudin Allahverdi** (Blogger + Wayback ✅ `+2`, `ACTIVE`, short-feed fallback) — **71** posts (`42` public, `29` triage).
+  16. **Janice in Baku** (Blogger, Wayback ⏳) — **311** posts (`80` public, `230` triage).
+  17. **Kənan Kərimzadə** (Blogger, short-feed fallback, Wayback ⏳) — **203** posts (`42` public, `161` triage).
+- **Added after Sprint 2:** Flyway `V6` (`curated_at` for feed freshness), `V7` (`post_links`), `V8` (canonical URL percent-encoding repair); two-pass feed ranking; internal link preservation + Wayback dead-link rescue; mobile-first reader/feed; Blogger short-feed fallback; Wayback `archive_backfill` for small blogs.
 
 ---
 
@@ -93,31 +106,40 @@
 
 ---
 
-### Sprint 3 — Scale to 15+ Curated Sites, Contact Discovery & Production Deployment
+### Sprint 3 — Scale to 15+ Curated Sites, Link Preservation, Mobile & Production Deployment — 🚧 In Progress
 *Goal: Reach launchable MVP content depth (~15 blogs) and harden the app for public hosting.*
 
-1. **Onboard ~12 More Sites from `SOURCES_BACKLOG.md` (15+ Total):**
-   - Select a balanced mix of Live Blogspot, Live WordPress.com, Photo Blog (`ahmedphoto.wordpress.com`), Multi-Author (`journaleast.wordpress.com`), and Wayback Archives (`ayukutopik`, `cavidqocali`, `doktormann`, `monoloq.com`, etc.).
-   - Review and curate flagged posts in `/admin/triage`.
-2. **Author Contact & Multi-Author Roster Discovery:**
+1. **Onboard ~12 More Sites from `SOURCES_BACKLOG.md` (15+ Total) — ✅ Target reached (17 sources):**
+   - [x] 12 Blogspot/Blogger blogs onboarded in batches of 3–5 (`Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`), with canonical author names taken from `SOURCES_BACKLOG.md`.
+   - [x] Wayback `archive_backfill` run on every smaller blog (recovered deleted posts for `Altay Göyüşov` +1, `Arif Hacılı` +3, `Erkin Qədirli` +1, `Firudin Allahverdi` +2). Still pending: `Flying Carpets and Broken Pipelines` (653 posts, deliberately skipped), `Janice in Baku`, `Kənan Kərimzadə`.
+   - [x] Hijacked/repurposed domain detected and withheld (`arazbayram.blogspot.com` → English architecture blog since 2015-10-01; moved to Wayback section).
+   - [x] Blogger **short-feed fallback**: when a blog's feed only returns ~50-word summaries (`Erkin Qədirli`, `Firudin Allahverdi`, `Kənan Kərimzadə`), the full live article HTML is fetched and extracted.
+   - [ ] Still to cover for the balanced mix: Live WordPress.com / LiveJournal blogs, the photo blog (`ahmedphoto.wordpress.com`), multi-author sites (`journaleast.wordpress.com`), and Wayback-only archives (`ayukutopik`, `cavidqocali`, `doktormann`, `monoloq.com`, `arazbayram.blogspot.com` pre-2015, etc.).
+   - [ ] Keep reviewing flagged posts in `/admin/triage` (curator checks posts daily and fixes along the way).
+2. **Author Contact & Multi-Author Roster Discovery — ⏳ Not started:**
    - Add an admin utility/scanner to extract `mailto:` and social links from each blog's About/Contact/sidebar pages into `authors.private_contact_info` (admin-only, never exposed publicly).
    - Export separate author rosters for multi-author sites (`journaleast.wordpress.com`, `mediamazar.com`, `parketinq.com`) and check ownership of `kritikaparat.wordpress.com`.
-3. **Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue (see `FEATURE_IDEAS.md` §7):**
-   - Add a `post_links` table and render-time link rewriting in `MarkdownRendererService` (preserving original Markdown as provenance).
-   - **Internal interconnectedness:** Resolve `<a href>` targets (including unwrapped Wayback URLs) against ingested `posts.canonical_url` via `UrlNormalizer.dedupKey` and route matching links directly to internal `/posts/{id}` pages (same tab) and blog homepages to `/?source={slug}`, enabling optional cross-post backlinks.
-   - **Dead-link Wayback rescue:** Add an admin-triggered/background external link checker that probes outbound URLs (e.g., dead links like `https://azlogos.eu/yayi-olmayan-il/` in `/posts/177`) and rewrites broken links to their nearest Wayback Machine snapshot (`https://web.archive.org/web/{timestamp}/{url}`) with a subtle archival indicator.
-4. **Mobile UX, Admin Editing, Security & Production Deployment Hardening:**
-   - **Mobile-first responsive polish:** Optimize header/navigation (collapsible mobile menu + search bar), topic/source filter chips (horizontal scroll/wrap), feed cards, author profiles, reader typography/images, pagination, and `/admin/triage` touch targets for comfortable reading and curation on phones (`360px`–`430px` viewports).
-   - **Admin tag & topic editing on published posts (see `FEATURE_IDEAS.md` §10):** Add an admin-only inline tag/topic editor directly on `/posts/{id}`, support editing raw `posts.tags` alongside canonical topics, and add keyword search (`?q=`) in `/admin/triage` to quickly locate published posts.
+3. **Internal Cross-Post Link Preservation & Dead-Link Wayback Rescue (`FEATURE_IDEAS.md` §7) — ✅ Done:**
+   - [x] Flyway `V7` `post_links`; `PostLinkService` resolves links (Wayback prefix unwrapped, `UrlNormalizer.dedupKey`) to internal `/posts/{id}` and `/?source={slug}`; taxonomy links (`/tag/`, `/category/`) on ingested blogs route to `/?source={slug}&q={term}`; render-time rewriting in `MarkdownRendererService` leaves stored Markdown untouched; backlinks (`Bu yazıya istinad edənlər`) on `/posts/{id}`.
+   - [x] `ExternalLinkCheckService`: two-phase checker (parallel HTTP probes, then polite sequential Wayback Availability/CDX rescue; rate-limited URLs stay `UNCHECKED`), manual redirect unwrapping (shortlinks such as `bit.ly`) with SSRF guard on every hop, 60-day re-check TTL. Admin buttons `Daxili keçidləri yenilə` and `Ölü keçidləri yoxla (Wayback)`.
+   - [x] First audit (5-blog stage): `1,501` links → `1,126` live, `171` internal, `165` Wayback-rescued, `39` dead/unarchived (97.4% resolve to a working destination).
+   - [x] **Decision:** link resolution is **no longer run automatically after every ingest**; the curator runs it on demand from `/admin/triage` and relies on daily review feedback. Links for the 12 newly added blogs have not been re-resolved yet.
+   - [x] `V8` + `UrlNormalizer` fix: stopped double/triple percent-encoding (`%25C9%2599`) that had corrupted 31 `posts.canonical_url` values.
+4. **Two-Pass Feed Ranking — ✅ Done (`FEATURE_IDEAS.md` §11):** Flyway `V6` `curated_at`, `FeedRankingService` (BaseScore + greedy source-diversity decay), stable daily pagination.
+5. **Mobile UX — ✅ Implemented (needs real-device QA, `FEATURE_IDEAS.md` §8):** collapsible header menu + full-width search, horizontally scrollable topic pills, 44px touch targets, 17px reader typography with edge-to-edge images and scrollable tables, stacked admin triage actions.
+6. **Zero-Signup `Sonra oxu` Bookmarks — ⏳ Planned (`FEATURE_IDEAS.md` §12 Phase A):** `localStorage` bookmark button on cards and `/posts/{id}`, `/saved` page, saved blogs/authors, export/import.
+7. **Admin Editing, Security & Production Deployment Hardening — ⏳ Not started:**
+   - **Admin tag & topic editing on published posts (`FEATURE_IDEAS.md` §10):** inline tag/topic editor on `/posts/{id}`, raw `posts.tags` editing, `?q=` search in `/admin/triage`.
    - Protect `/admin/**` with Spring Security form login / HTTP Basic (credentials via env vars `ADMIN_USER` / `ADMIN_PASSWORD`), keeping `/`, `/posts/**`, `/authors/**`, `/media/**`, and `/css/**` public.
-   - Add production `Dockerfile` (multi-stage Maven build + JRE 21 slim) and `compose.prod.yaml` (app + `pgvector/pg17` + Caddy for automatic TLS/HTTPS + persistent volume or Cloudflare R2 for `/media`).
-   - Add custom 404/error editorial pages, Open Graph meta tags for clean link sharing, and basic database backup script.
+   - Production `Dockerfile` (multi-stage Maven build + JRE 21 slim) and `compose.prod.yaml` (app + `pgvector/pg17` + Caddy for automatic TLS + persistent volume or Cloudflare R2 for `/media`).
+   - Custom 404/error editorial pages, Open Graph meta tags for clean link sharing, and a database backup script.
+8. **Scaling follow-ups noted during onboarding:** background job + progress for `check-external` and `resolveAll` once ~2,000+ mirrored posts, raise `FeedQueryRepository.MAX_RANKED_POOL` (1,500) beyond ~1,500 public posts, per-source error isolation/scheduled ingestion runs, LiveJournal strategy.
 
 **Definition of Done (Sprint 3):**
-- 15+ blogs ingested, curated, and browsable with images, topics, author profiles, and pagination.
-- Links between ingested posts route internally to `/posts/{id}`, and broken outbound links on archived posts automatically fall back to Wayback Machine snapshots where available.
-- All public views (`/`, `/posts/{id}`, `/authors`, `/authors/{slug}`) render cleanly and are comfortable to read and navigate on mobile viewports without horizontal overflow.
-- `/admin/**` requires authentication; app builds into a Docker image and deploys cleanly behind HTTPS.
+- [x] 15+ blogs ingested and browsable with images, topics, author profiles, and pagination (17 live).
+- [x] Links between ingested posts route internally to `/posts/{id}`, and broken outbound links fall back to Wayback snapshots where available.
+- [x] Public views are comfortable on mobile viewports (pending real-device QA).
+- [ ] `/admin/**` requires authentication; app builds into a Docker image and deploys cleanly behind HTTPS.
 
 ---
 
@@ -126,19 +148,19 @@
 
 1. **Multilingual Semantic Search (`pgvector` + Ollama `bge-m3`):**
    - Re-enable Spring AI Ollama auto-configuration, add `post_index` (`VECTOR(1024)` + HNSW cosine index), and combine semantic cosine similarity with keyword search for Azerbaijani agglutinative queries.
-2. **Zero-Signup Recommendations:**
-   - "Oxşar yazılar" (Similar Writings) at the bottom of `/posts/{id}` and personalized "Sizin üçün" (For You) based on `localStorage` reading history (`1.15x` boost for `FEATURED`).
+2. **Personalized Recommendations (swap into the existing two-pass feed):**
+   - "Oxşar yazılar" (Similar Writings) at the bottom of `/posts/{id}` and personalized "Sizin üçün" (For You) based on `localStorage` reading history and bookmarks. Replace `FeedRankingService.baseScore()` with `cosineSimilarity(userProfile, postEmbedding)` and keep the Pass 2 diversity re-ranker untouched.
 3. **Newsletter Subscription:**
    - Minimalist email capture form (`subscribers` table) for periodic curated digests.
-4. **Optional Reader Accounts (Mark as Read, Likes & Cross-Device Sync — see `FEATURE_IDEAS.md` §9):**
-   - Keep browsing/search zero-signup, while letting signed-up readers mark posts as **read** (`Oxundu`), **like** posts (`Bəyən`), view their personal reading/liked list, and sync `localStorage` history across devices (feeding likes as stronger signals into "Sizin üçün" recommendations).
+4. **Optional Reader Accounts — Read, Like & Synced Saved Lists (see `FEATURE_IDEAS.md` §9 & §12 Phase B):**
+   - Keep browsing/search zero-signup, while letting signed-up readers mark posts as **read** (`Oxundu`), **like** (`Bəyən`), keep a **synced `Sonra oxu` reading list** and **followed blogs/authors**, and import their `localStorage` bookmarks on sign-up (likes and saves feed "Sizin üçün" as stronger signals).
 5. **Continue Onboarding Remaining Backlog:**
-   - Gradually onboard the remaining ~60 blogs from `SOURCES_BACKLOG.md` (including LiveJournal and Tumblr strategies).
+   - Gradually onboard the remaining ~58 blogs from `SOURCES_BACKLOG.md` (including LiveJournal and Tumblr strategies).
 
 ---
 
 ## How to Continue in a New Chat Window
 
-Copy and paste a prompt like this to start **Sprint 3** cleanly:
+Copy and paste a prompt like this to continue cleanly:
 
-> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 and Sprint 2 are complete; let's implement **Sprint 3** step by step (onboard ~12 more sources from `SOURCES_BACKLOG.md` to reach 15+ blogs, build the admin-only author contact/multi-author roster discovery scanner, implement internal cross-post link rewriting + dead-link Wayback rescue, and harden Spring Security + Docker/HTTPS production deployment)."*
+> *"Read `ROADMAP.md`, `SOURCES_BACKLOG.md`, `PRD.md`, and `FEATURE_IDEAS.md`. Sprint 1 and Sprint 2 are complete and most of Sprint 3 content/link/mobile work is done (17 sources live). Next: onboard the remaining Live WordPress.com/LiveJournal and Wayback-only sources, build the admin-only author contact/multi-author roster scanner, ship zero-signup `Sonra oxu` bookmarks (`FEATURE_IDEAS.md` §12), and harden Spring Security + Docker/HTTPS deployment."*

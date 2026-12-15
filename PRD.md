@@ -48,14 +48,22 @@ The MVP prioritizes a working end-to-end pipeline—ingestion, editorial curatio
     * Dedicated reader route for `ARCHIVED_MIRROR` posts.
     * Newsletter email subscription form (stores email in DB).
 
+* **Implemented beyond the original MVP scope (see `ROADMAP.md` for status):**
+    * Blogger (`BLOGGER_ATOM`), WordPress.com (`WORDPRESS_COM_API`) and combined live + Wayback (`archive_backfill`) ingestion, with Blogger short-feed full-page fallback.
+    * Date-based hybrid hosting (`mirror_before_date`, `activity_status`) and content-addressed local image preservation (`media_assets`, `/media/{sha256}.{ext}`).
+    * Canonical topics, diacritic-insensitive PostgreSQL search, unified author profiles (`/authors/{slug}`).
+    * Two-pass feed ranking (`curated_at` freshness + daily jitter + per-source diversity decay) so prolific blogs and old archive posts coexist on the homepage.
+    * Internal cross-post links, backlinks, and Wayback rescue of dead outbound links (`post_links`).
+    * Mobile-first reader and feed experience.
+* **Planned next:** zero-signup **`Sonra oxu` bookmarks** — readers save posts and follow blogs/authors in `localStorage` (`/saved` page, export/import), later synced via optional accounts (`FEATURE_IDEAS.md` §12); author contact discovery (admin-only); admin tag editing; Spring Security for `/admin/**`; Docker/HTTPS deployment.
 ### Out of Scope (Post-MVP)
 
-* User accounts, authentication, and cross-device sync *(optional reader accounts with mark-as-read & likes planned for Sprint 4 / Phase 2 — see `FEATURE_IDEAS.md` §9 & `ROADMAP.md`)*.
+* Mandatory user accounts. *(Optional reader accounts with mark-as-read, likes, and a synced `Sonra oxu` library are planned for Sprint 4 / Phase 2 — see `FEATURE_IDEAS.md` §9 & §12 and `ROADMAP.md`.)*
 * Automated email newsletter sending/campaigns (for MVP, just collect subscriber emails).
 * Automated LLM pre-scoring or ML taste classifiers.
-* Automated link-rot detection and live-to-archive migration *(internal cross-post link rewriting & dead-link Wayback rescue planned for Sprint 3 — see `FEATURE_IDEAS.md` §7 & `ROADMAP.md`)*.
-* Image downloading/hosting from Wayback Machine (strip broken images for MVP).
-* Visual design, theming, or responsive styling.
+* Fully automated/scheduled link-rot monitoring. *(Internal cross-post link rewriting and admin-triggered dead-link Wayback rescue are implemented — see `FEATURE_IDEAS.md` §7.)*
+* Cloud object storage for media (local content-addressed disk storage under `./data/media` is implemented; S3/R2 comes with production deployment).
+* Native mobile apps. *(A mobile-first responsive web reader/feed is implemented — see `FEATURE_IDEAS.md` §8.)*
 
 ## 4. Tech Stack
 
@@ -229,9 +237,10 @@ Model ingestion using the **Strategy Pattern** so adding new source types later 
 
 ## 10. Definition of Done (MVP Verification)
 
-* [ ] At least 1 live `/rss` blog and 1 Wayback-only blog are successfully ingested into PostgreSQL via `sources.yaml` *(currently 5 blogs live across `WORDPRESS_API`, `WAYBACK_CDX`, `BLOGGER_ATOM`, and `WORDPRESS_COM_API`; raw RSS blog TBD)*.
+* [ ] At least 1 live `/rss` blog and 1 Wayback-only blog are successfully ingested into PostgreSQL via `sources.yaml` *(currently 17 blogs live across `WORDPRESS_API`, `WAYBACK_CDX`, `BLOGGER_ATOM`, and `WORDPRESS_COM_API` — 1,727 posts; raw RSS blog TBD)*.
 * [x] Posts can be reviewed and approved/rejected via `/admin/triage`.
 * [ ] Azerbaijani search queries return semantically relevant posts even when exact word suffixes differ *(upgraded PostgreSQL `pg_trgm` + `az_normalize` + weighted `tsvector` keyword search implemented in Sprint 2; `pgvector` semantic search is Sprint 4 / Phase 2)*.
 * [ ] Clicking 2–3 posts updates `localStorage` and dynamically changes the "For You" recommendations without signing up *(Sprint 4 / Phase 2)*.
 * [x] Live blog links open externally; Wayback blog links render cleanly as local Markdown with attribution.
 * [ ] Submitting an email in the newsletter form persists to the `subscribers` table *(Sprint 4 / Phase 2)*.
+* [ ] Readers can save posts and blogs to read later without signing up (`Sonra oxu`, `/saved`) *(Sprint 3 Phase A, `FEATURE_IDEAS.md` §12)*.

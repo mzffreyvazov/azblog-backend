@@ -1,0 +1,183 @@
+package com.azblog.azblog_backend;
+
+import com.azblog.azblog_backend.post.CurationStatus;
+import com.azblog.azblog_backend.post.FeedPage;
+import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.triage.TriageService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@Transactional
+class TriageWorkflowTest {
+
+    @Autowired
+    private WebApplicationContext wac;
+
+    @Autowired
+    private TriageService triageService;
+
+    @Autowired
+    private PostRepository postRepository;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(wac).build();
+    }
+
+    @Test
+    void triagePageIsPaginatedAndRendersQuickly() throws Exception {
+        FeedPage page1 = triageService.getPostsPage(CurationStatus.PENDING, null, 1);
+        assertThat(page1.posts().size()).isLessThanOrEqualTo(TriageService.DEFAULT_PAGE_SIZE);
+
+        mockMvc.perform(get("/admin/triage"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("authorFilterTrigger")))
+                .andExpect(content().string(containsString("data-status-tab=\"PENDING\"")));
+
+        if (page1.totalPages() > 1) {
+            mockMvc.perform(get("/admin/triage").param("page", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("Səhifə 2 / " + page1.totalPages())));
+        }
+    }
+
+    @Test
+    void ajaxPublishUpdatesStatusWithoutRedirect() throws Exception {
+        List<Long> readablePending = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PENDING);
+        assertThat(readablePending).isNotEmpty();
+        Long postId = readablePending.get(0);
+
+        mockMvc.perform(post("/admin/triage/{id}/publish", postId)
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .param("returnStatus", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.postId").value(postId))
+                .andExpect(jsonPath("$.newStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.statusCounts.PENDING").isNumber())
+                .andExpect(jsonPath("$.statusCounts.PUBLISHED").isNumber());
+
+        Post updated = postRepository.findById(postId).orElseThrow();
+        assertThat(updated.getCurationStatus()).isEqualTo(CurationStatus.PUBLISHED);
+    }
+
+    @Test
+    void readerShowsTriageBarAndAdvancesToNextPendingPost() throws Exception {
+        List<Long> readablePending = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PENDING);
+        assertThat(readablePending.size()).isGreaterThanOrEqualTo(2);
+
+        Long firstId = readablePending.get(0);
+        Optional<Long> expectedNext = triageService.findNextReadablePostId(CurationStatus.PENDING, null, firstId);
+        assertThat(expectedNext).isPresent();
+        assertThat(expectedNext.get()).isEqualTo(readablePending.get(1));
+
+        mockMvc.perform(get("/posts/{id}", firstId)
+                        .param("fromTriage", "1")
+                        .param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("reader-triage-bar")))
+                .andExpect(content().string(containsString("Triage növbəsinə qayıt")))
+                .andExpect(content().string(containsString("/posts/" + expectedNext.get())));
+
+        mockMvc.perform(post("/admin/triage/{id}/publish", firstId)
+                        .param("returnTo", "reader")
+                        .param("returnStatus", "PENDING"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/posts/" + expectedNext.get() + "?fromTriage=1&status=PENDING*"));
+    }
+
+    @Test
+    void readerInlineTopicAndTagEditingWorksAndStaysAdminOnly() throws Exception {
+        List<Long> readablePublished = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PUBLISHED);
+        assertThat(readablePublished).isNotEmpty();
+        Long postId = readablePublished.get(0);
+
+        // Public reader view (no fromTriage) must NOT render the admin taxonomy editor,
+        // but MUST render the public bookmark button.
+        mockMvc.perform(get("/posts/{id}", postId))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("reader-bookmark-btn")))
+                .andExpect(content().string(not(containsString("readerTopicsForm"))))
+                .andExpect(content().string(not(containsString("readerTagsForm"))));
+
+        // Admin triage reader view renders both inline topic and tag editors.
+        mockMvc.perform(get("/posts/{id}", postId)
+                        .param("fromTriage", "1")
+                        .param("status", "PUBLISHED"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("readerTopicsForm")))
+                .andExpect(content().string(containsString("readerTagsForm")));
+
+        // AJAX topic update returns topicItems for live chip updates
+        mockMvc.perform(post("/admin/triage/{id}/topics", postId)
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .param("topicSlugs", "tarix", "edebiyyat"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.topicItems.length()").value(2));
+
+        // AJAX raw tag update deduplicates and persists tags
+        mockMvc.perform(post("/admin/triage/{id}/tags", postId)
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .param("tags", "bakı, tarix, Bakı,  arxiv "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.tags.length()").value(3))
+                .andExpect(jsonPath("$.tags[0]").value("bakı"))
+                .andExpect(jsonPath("$.tags[1]").value("tarix"))
+                .andExpect(jsonPath("$.tags[2]").value("arxiv"));
+
+        Post updated = postRepository.findById(postId).orElseThrow();
+        assertThat(updated.getTagList()).containsExactly("bakı", "tarix", "arxiv");
+    }
+
+    @Test
+    void savedPageAndBatchBookmarkApiPreserveOrderAndFilterToPublicPosts() throws Exception {
+        mockMvc.perform(get("/saved"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Sonra oxu")))
+                .andExpect(content().string(containsString("savedGrid")));
+
+        List<Long> publicIds = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PUBLISHED);
+        List<Long> pendingIds = postRepository.findReadableTriagePostIdsByStatus(CurationStatus.PENDING);
+        assertThat(publicIds.size()).isGreaterThanOrEqualTo(2);
+        assertThat(pendingIds).isNotEmpty();
+
+        Long firstPub = publicIds.get(0);
+        Long secondPub = publicIds.get(1);
+        Long pending = pendingIds.get(0);
+
+        String payload = "{\"ids\":[" + secondPub + "," + pending + "," + firstPub + "," + secondPub + "]}";
+        mockMvc.perform(post("/api/posts/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(secondPub))
+                .andExpect(jsonPath("$[1].id").value(firstPub));
+    }
+}

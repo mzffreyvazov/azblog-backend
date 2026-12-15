@@ -1899,3 +1899,332 @@ a {
     max-width: none;
   }
 }
+
+/* Collapsible Sources Panel, In-Place Triage & Reader Triage Bar */
+.sources-panel-summary {
+  padding: 14px 18px;
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.sources-panel-summary::-webkit-details-marker {
+  display: none;
+}
+.sources-panel-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.sources-panel-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.sources-panel[open] .sources-panel-summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.triage-item {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.triage-item.is-removing {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+
+.triage-topics-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.triage-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  max-width: 380px;
+  padding: 11px 16px;
+  background: var(--text);
+  color: #ffffff;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  border-left: 3px solid var(--accent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+.triage-toast.is-error {
+  border-left-color: #c0392b;
+}
+
+.reader-triage-bar {
+  margin: 0 0 28px;
+  padding: 16px 18px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+}
+.reader-triage-bar-bottom {
+  margin: 36px 0 12px;
+}
+.reader-triage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.reader-triage-meta {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.reader-triage-status {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+.reader-triage-reason {
+  color: var(--accent);
+}
+.reader-triage-next {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.reader-triage-next:hover {
+  text-decoration: underline;
+}
+.reader-triage-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.reader-triage-note {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.reader-triage-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 767px) {
+  .reader-triage-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .reader-triage-buttons {
+    flex-direction: column;
+  }
+  .triage-toast {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    max-width: none;
+  }
+}
+
+/* Zero-Signup Bookmarks ("Sonra oxu") */
+.post-card {
+  position: relative;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.post-card.is-removing {
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+}
+
+.card-bookmark-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.card-bookmark-btn .bookmark-icon path {
+  fill: transparent;
+}
+.card-bookmark-btn:hover {
+  background: #ffffff;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.card-bookmark-btn.is-saved {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.card-bookmark-btn.is-saved .bookmark-icon path {
+  fill: currentColor;
+}
+
+.nav-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.nav-saved-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--accent);
+  color: #ffffff;
+  border-radius: 999px;
+}
+
+.saved-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.saved-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.saved-summary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.reader-byline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.reader-bookmark-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.reader-bookmark-btn .bookmark-icon path {
+  fill: transparent;
+}
+.reader-bookmark-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.reader-bookmark-btn.is-saved {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.reader-bookmark-btn.is-saved .bookmark-icon path {
+  fill: currentColor;
+}
+
+/* Inline Topic & Tag Editor in Reader (Admin Triage Bar) */
+.reader-taxonomy-editor {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.reader-taxonomy-editor > summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+}
+.reader-taxonomy-editor > summary:hover {
+  color: var(--accent);
+}
+.reader-taxonomy-forms {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.reader-taxonomy-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.reader-topics-form .btn {
+  margin-top: 10px;
+}
+.reader-tags-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.reader-tags-input-row .note-input {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.reader-raw-tags-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 767px) {
+  .card-bookmark-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .reader-bookmark-btn {
+    min-height: 40px;
+  }
+  .saved-header {
+    align-items: stretch;
+  }
+  .reader-tags-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

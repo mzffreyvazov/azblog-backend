@@ -7,7 +7,14 @@
 
 <main class="page-main">
     <article class="reader-shell">
-        <a th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
+        <div th:if="${flashMessage != null}" class="flash-banner" th:text="${flashMessage}">
+            Əməliyyat tamamlandı.
+        </div>
+
+        <a th:if="${fromTriage}"
+           th:href="@{/admin/triage(status=${triageStatus.name()}, author=${triageAuthor != '' ? triageAuthor : null}, page=${triagePage > 1 ? triagePage : null})}"
+           class="reader-back">← Triage növbəsinə qayıt</a>
+        <a th:unless="${fromTriage}" th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
 
         <aside class="provenance-banner" aria-label="Arxiv mənbə məlumatı">
             <div class="provenance-label"
@@ -39,7 +46,7 @@
                     </a>
                 </span>
             </div>
-            <div th:if="${post.curationStatus.name() == 'PENDING'}" class="provenance-note">
+            <div th:if="${post.curationStatus.name() == 'PENDING' and !showTriageBar}" class="provenance-note">
                 Bu yazı hələ <strong>PENDING</strong> statusundadır.
                 <a th:href="@{/admin/triage}" class="provenance-link">Triage növbəsinə qayıt</a>
             </div>
@@ -48,21 +55,121 @@
             </div>
         </aside>
 
+        <section th:if="${showTriageBar}" class="reader-triage-bar" aria-label="Redaksiya qərarı">
+            <div class="reader-triage-head">
+                <div class="reader-triage-meta">
+                    <span class="reader-triage-status" th:text="'Status: ' + ${post.curationStatus.name()}">Status: PENDING</span>
+                    <span th:if="${post.flaggedForReview and post.reviewReason != null}"
+                          class="reader-triage-reason"
+                          th:text="' · Saxlanma səbəbi: ' + ${post.reviewReason}"></span>
+                </div>
+                <a th:if="${nextTriagePostId != null}"
+                   th:href="@{/posts/{id}(id=${nextTriagePostId}, fromTriage='1', status=${triageStatus.name()}, author=${triageAuthor != '' ? triageAuthor : null}, page=${triagePage > 1 ? triagePage : null})}"
+                   class="reader-triage-next">Keç (növbəti yazı) →</a>
+            </div>
+            <form class="reader-triage-form" method="post">
+                <input type="hidden" name="returnTo" value="reader">
+                <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
+                <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
+                <input type="hidden" name="returnPage" th:value="${triagePage}">
+                <input type="text"
+                       name="curatorNote"
+                       class="note-input reader-triage-note"
+                       th:value="${post.curatorNote}"
+                       placeholder="Redaktor qeydi (istəyə bağlı)">
+                <div class="action-btn-row reader-triage-buttons">
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/publish(id=${post.id})}"
+                            class="btn btn-primary">Publish</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/feature(id=${post.id})}"
+                            class="btn btn-accent">Feature</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/reject(id=${post.id})}"
+                            class="btn btn-danger">Reject</button>
+                    <button type="submit"
+                            th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR' or post.waybackUrl != null}"
+                            th:formaction="@{/admin/triage/{id}/repair-media(id=${post.id})}"
+                            class="btn btn-repair">Şəkilləri bərpa et</button>
+                </div>
+            </form>
+
+            <details class="reader-taxonomy-editor">
+                <summary>Mövzu və teqləri redaktə et <span th:if="${isManualTopics}" class="triage-topic-manual">əl ilə</span></summary>
+                <div class="reader-taxonomy-forms">
+                    <form th:action="@{/admin/triage/{id}/topics(id=${post.id})}"
+                          method="post"
+                          class="reader-topics-form"
+                          id="readerTopicsForm">
+                        <input type="hidden" name="returnTo" value="reader">
+                        <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
+                        <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
+                        <input type="hidden" name="returnPage" th:value="${triagePage}">
+                        <div class="reader-taxonomy-label">Mövzular</div>
+                        <div class="triage-topic-grid">
+                            <label th:each="t : ${allTopics}" class="triage-topic-checkbox">
+                                <input type="checkbox"
+                                       name="topicSlugs"
+                                       th:value="${t.slug}"
+                                       th:checked="${post.hasCanonicalTopic(t.slug)}">
+                                <span th:text="${t.nameAz}">Mövzu</span>
+                            </label>
+                        </div>
+                        <button type="submit" class="btn">Mövzuları saxla</button>
+                    </form>
+
+                    <form th:action="@{/admin/triage/{id}/tags(id=${post.id})}"
+                          method="post"
+                          class="reader-tags-form"
+                          id="readerTagsForm">
+                        <input type="hidden" name="returnTo" value="reader">
+                        <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
+                        <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
+                        <input type="hidden" name="returnPage" th:value="${triagePage}">
+                        <label class="reader-taxonomy-label" for="readerTagsInput">Orijinal teqlər (vergüllə ayırın)</label>
+                        <div class="reader-tags-input-row">
+                            <input type="text"
+                                   id="readerTagsInput"
+                                   name="tags"
+                                   class="note-input"
+                                   th:value="${#strings.listJoin(post.tagList, ', ')}"
+                                   placeholder="məsələn: bakı, ədəbiyyat, tarix">
+                            <button type="submit" class="btn">Teqləri saxla</button>
+                        </div>
+                    </form>
+                </div>
+            </details>
+        </section>
+
         <header class="reader-header">
             <h1 class="reader-title" th:text="${post.title}">Başlıq</h1>
-            <div class="reader-byline">
-                <a th:if="${post.authorSlug != null}"
-                   th:href="@{/authors/{slug}(slug=${post.authorSlug})}"
-                   class="reader-byline-link"
-                   th:text="${post.displayAuthor}">Müəllif</a>
-                <a th:unless="${post.authorSlug != null}"
-                   th:href="@{/(author=${post.displayAuthor})}"
-                   class="reader-byline-link"
-                   th:text="${post.displayAuthor}">Müəllif</a>
-                <span th:if="${post.wordCount != null and post.wordCount > 0}"
-                      th:text="' · ' + ${post.wordCount} + ' söz'"></span>
+            <div class="reader-byline-row">
+                <div class="reader-byline">
+                    <a th:if="${post.authorSlug != null}"
+                       th:href="@{/authors/{slug}(slug=${post.authorSlug})}"
+                       class="reader-byline-link"
+                       th:text="${post.displayAuthor}">Müəllif</a>
+                    <a th:unless="${post.authorSlug != null}"
+                       th:href="@{/(author=${post.displayAuthor})}"
+                       class="reader-byline-link"
+                       th:text="${post.displayAuthor}">Müəllif</a>
+                    <span th:if="${post.wordCount != null and post.wordCount > 0}"
+                          th:text="' · ' + ${post.wordCount} + ' söz'"></span>
+                </div>
+                <button type="button"
+                        class="reader-bookmark-btn"
+                        data-bookmark-btn
+                        th:attr="data-post-id=${post.id}"
+                        aria-pressed="false"
+                        title="Sonra oxumaq üçün saxla"
+                        aria-label="Sonra oxumaq üçün saxla">
+                    <svg class="bookmark-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                    </svg>
+                    <span data-bookmark-label>Sonra oxu</span>
+                </button>
             </div>
-            <div th:if="${!post.canonicalTopics.isEmpty()}" class="reader-topics">
+            <div id="readerTopicsList" class="reader-topics" th:hidden="${post.canonicalTopics.isEmpty()}">
                 <a th:each="topic : ${post.canonicalTopics}"
                    th:href="@{/(topic=${topic.slug})}"
                    class="topic-chip"
@@ -74,9 +181,42 @@
             <p>Məzmun yüklənir...</p>
         </div>
 
-        <div th:if="${!post.tagList.isEmpty()}" class="reader-raw-tags">
+        <section th:if="${showTriageBar}" class="reader-triage-bar reader-triage-bar-bottom" aria-label="Yazı sonu redaksiya qərarı">
+            <div class="reader-triage-head">
+                <span class="reader-triage-status">Redaksiya qərarı</span>
+                <a th:if="${nextTriagePostId != null}"
+                   th:href="@{/posts/{id}(id=${nextTriagePostId}, fromTriage='1', status=${triageStatus.name()}, author=${triageAuthor != '' ? triageAuthor : null}, page=${triagePage > 1 ? triagePage : null})}"
+                   class="reader-triage-next">Keç (növbəti yazı) →</a>
+            </div>
+            <form class="reader-triage-form" method="post">
+                <input type="hidden" name="returnTo" value="reader">
+                <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
+                <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
+                <input type="hidden" name="returnPage" th:value="${triagePage}">
+                <input type="text"
+                       name="curatorNote"
+                       class="note-input reader-triage-note"
+                       th:value="${post.curatorNote}"
+                       placeholder="Redaktor qeydi (istəyə bağlı)">
+                <div class="action-btn-row reader-triage-buttons">
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/publish(id=${post.id})}"
+                            class="btn btn-primary">Publish</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/feature(id=${post.id})}"
+                            class="btn btn-accent">Feature</button>
+                    <button type="submit"
+                            th:formaction="@{/admin/triage/{id}/reject(id=${post.id})}"
+                            class="btn btn-danger">Reject</button>
+                </div>
+            </form>
+        </section>
+
+        <div id="readerRawTags" class="reader-raw-tags" th:hidden="${post.tagList.isEmpty()}">
             <span class="reader-raw-tags-label">Orijinal teqlər:</span>
-            <span th:each="tag : ${post.tagList}" class="tag-chip" th:text="${tag}">teq</span>
+            <span id="readerRawTagsChips" class="reader-raw-tags-chips">
+                <span th:each="tag : ${post.tagList}" class="tag-chip" th:text="${tag}">teq</span>
+            </span>
         </div>
         <section th:if="${backlinks != null and !backlinks.isEmpty()}" class="reader-backlinks" aria-label="Bu yazıya istinad edənlər">
             <h2 class="reader-backlinks-title">Bu yazıya istinad edənlər</h2>
@@ -88,9 +228,101 @@
             </ul>
         </section>
     </article>
+
+    <div th:if="${showTriageBar}" id="readerToast" class="triage-toast" role="status" aria-live="polite" hidden></div>
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
+
+<script th:if="${showTriageBar}">
+(function () {
+    const toast = document.getElementById('readerToast');
+    let toastTimer = null;
+
+    function showToast(msg, isError) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.toggle('is-error', Boolean(isError));
+        toast.hidden = false;
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            toast.hidden = true;
+        }, 3200);
+    }
+
+    const topicsForm = document.getElementById('readerTopicsForm');
+    if (topicsForm) {
+        topicsForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const btn = topicsForm.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch(topicsForm.getAttribute('action'), {
+                    method: 'POST',
+                    body: new FormData(topicsForm),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+                const list = document.getElementById('readerTopicsList');
+                if (list && Array.isArray(data.topicItems)) {
+                    list.innerHTML = '';
+                    data.topicItems.forEach(function (item) {
+                        const a = document.createElement('a');
+                        a.className = 'topic-chip';
+                        a.href = '/?topic=' + encodeURIComponent(item.slug);
+                        a.textContent = item.nameAz;
+                        list.appendChild(a);
+                    });
+                    list.hidden = data.topicItems.length === 0;
+                }
+                showToast(data.message || 'Mövzular yeniləndi.', false);
+            } catch (err) {
+                showToast('Mövzular saxlanarkən xəta baş verdi.', true);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    }
+
+    const tagsForm = document.getElementById('readerTagsForm');
+    if (tagsForm) {
+        tagsForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const btn = tagsForm.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch(tagsForm.getAttribute('action'), {
+                    method: 'POST',
+                    body: new FormData(tagsForm),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const data = await resp.json();
+                const container = document.getElementById('readerRawTags');
+                const chips = document.getElementById('readerRawTagsChips');
+                const input = document.getElementById('readerTagsInput');
+                if (chips && Array.isArray(data.tags)) {
+                    chips.innerHTML = '';
+                    data.tags.forEach(function (tag) {
+                        const span = document.createElement('span');
+                        span.className = 'tag-chip';
+                        span.textContent = tag;
+                        chips.appendChild(span);
+                    });
+                    if (container) container.hidden = data.tags.length === 0;
+                    if (input) input.value = data.tags.join(', ');
+                }
+                showToast(data.message || 'Teqlər yeniləndi.', false);
+            } catch (err) {
+                showToast('Teqlər saxlanarkən xəta baş verdi.', true);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    }
+})();
+</script>
 
 </body>
 </html>

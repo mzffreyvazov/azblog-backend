@@ -38,7 +38,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 3. Combined Live + Wayback Ingestion (Historical Completeness & Diffing) — ✅ Implemented (Sprint 1; LiveJournal & diff flag in Sprint 2–4)
+## 3. Combined Live + Wayback Ingestion (Historical Completeness & Diffing) — ✅ Implemented (Sprint 1; Wayback backfill verified on 12 Blogspot blogs; LiveJournal & diff flag in Sprint 4)
 
 ### Idea
 - Manual inspection showed that some "live" blogs (e.g., `ilkinhajiyev.blogspot.com`) have **fewer** posts live today than existed in 2010–2012 Wayback snapshots (due to deleted posts, privacy toggles, or platform edits).
@@ -51,6 +51,9 @@ A living roadmap for product ideas, editorial policies, and technical design dec
   - Secondary match: same `blog_id` + normalized title + publish date (catches posts whose slug changed).
   - Keep live version as primary when identical; recover archive-only posts automatically with `wayback_url` provenance.
   - Optional future enhancement: store a `content_hash` / diff flag (`archive_differs_from_live`) when a post's archived text materially differs from the live version.
+- **Real-world results (2026-12-15):** `archive_backfill: true` on small Blogspot blogs recovered deleted posts that no longer exist live (`Altay Göyüşov` +1 from 2011, `Arif Hacılı` +3 untitled 2010–2011 posts, `Erkin Qədirli` +1 from 2007, `Firudin Allahverdi` +2 from 2010); six other blogs matched Wayback exactly. Blogger navigation pages (`*_archive.html`, bare `/search`) are now excluded from CDX candidates. `Flying Carpets and Broken Pipelines` (653 posts), `Janice in Baku` and `Kənan Kərimzadə` have **not** been Wayback-checked yet. Wayback CDX is intermittently `503`/slow, so backfills may need a retry.
+- **Hijacked / repurposed domains:** always probe a live blog's earliest/latest posts before ingesting. `arazbayram.blogspot.com` was taken over on 2015-10-01 by an unrelated English interior-design blog (2,139 posts) and must be ingested from Wayback with `wayback_to: "20150930"` instead.
+- **Blogger short feeds:** some blogs (`Erkin Qədirli`, `Firudin Allahverdi`, `Kənan Kərimzadə`) publish only ~50-word summaries in `/feeds/posts/default`; `BloggerAtomIngestionStrategy` now fetches the full live article HTML whenever `content` is missing.
 - **Additional Live Strategies Needed for the Backlog:**
   - `BloggerAtomIngestionStrategy` (`/feeds/posts/default?alt=json&max-results=150&start-index=1`) — Blogger natively exposes full historical posts via Atom/JSON feeds!
   - `LiveJournalStrategy` (Atom/RSS + archive pages for `ilgarmammadov.livejournal.com`).
@@ -124,6 +127,15 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
+### Implementation Status (2026-12-15)
+- **Built:** Flyway `V7` `post_links`; `PostLinkService` (extract → match → render-time rewrite) and `ExternalLinkCheckService` (parallel HTTP probes, then polite sequential Wayback Availability/CDX rescue; rate-limited URLs stay `UNCHECKED`; manual redirect following with an SSRF guard on every hop so shortlinks such as `bit.ly` unwrap even when the destination host is dead). Admin buttons: `Daxili keçidləri yenilə` (`POST /admin/links/resolve`) and `Ölü keçidləri yoxla (Wayback)` (`POST /admin/links/check-external`).
+- **Extras beyond the sketch:** `/tag/`, `/category/`, `/author/` links on ingested blogs route to `/?source={slug}&q={term}`; links whose redirect lands on an ingested post become `INTERNAL`; `bit.ly` targets are rescued via Wayback; bot-wall status codes (`403`, `429`, LinkedIn `999`) count as live, only DNS failures/`404`/`410`/`5xx` count as dead.
+- **First audit (5-blog stage, 1,501 links / 1,016 distinct URLs):** `1,126` live, `171` internal, `165` Wayback-rescued, `39` dead/unarchived → **97.4%** resolve to a working destination (e.g. `/posts/177` now links to the Wayback copy of `azlogos.eu/yayi-olmayan-il/`).
+- **Decision (curator feedback):** link resolution is **on demand**, not run automatically after every ingest; the curator reviews posts daily and fixes issues as they appear. The 12 blogs added since the audit have not been re-resolved or re-checked yet.
+- **Bug fixed along the way (`V8`):** `UrlNormalizer` re-encoded `%` on every call (`%C9%99` → `%25C9%2599`), corrupting 31 canonical URLs and blocking link matching.
+- **Scaling note:** both operations are synchronous admin requests; move them to background jobs with progress once the archive passes ~2,000 mirrored posts.
+
+---
 ## 8. Mobile-First Reading & Discovery Experience — ✅ Implemented (Sprint 3; CSS + header toggle, needs real-device QA)
 
 ### Idea
@@ -137,7 +149,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 9. Optional Reader Accounts: Mark as Read, Likes & Saved Reading List — ⏳ Planned (Sprint 4 / Phase 2)
+## 9. Optional Reader Accounts: Mark as Read, Likes & Synced Library — ⏳ Planned (Sprint 4 / Phase 2; bookmarks specified in §12)
 
 ### Idea
 - Keep the core reading, browsing, search, and `localStorage` recommendations completely **zero-signup** so casual visitors have zero friction.
@@ -170,3 +182,75 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - Add `POST /admin/posts/{id}/tags` (updating `posts.tags` and/or canonical `post_topics` with `MANUAL` source, redirecting back to `returnUrl` such as `/posts/{id}` or `/admin/triage`).
 - Conditionally render the inline admin edit drawer on `post/reader.html` only when authenticated with `ROLE_ADMIN` (once Spring Security is enabled in Sprint 3).
 - Add a `?q=` search parameter to `GET /admin/triage` so curators can immediately pull up any published post to adjust its tags, topics, or curation status.
+
+---
+
+## 11. Two-Pass Feed Ranking (Volume-Skew & Archive-Timestamp Fix) — ✅ Implemented
+
+### Problem
+- Chronological order breaks on a mixed aggregator: prolific publishers (BRI, `Flying Carpets and Broken Pipelines` at 653 posts) flood the page, and a 2011 Wayback essay always loses to a 2026 post sorted by `published_at`.
+
+### What was built
+- **Pass 1 — `BaseScore`:** editorial weight (`FEATURED` 1.0 / `PUBLISHED` 0.5) + freshness against `curated_at` (Flyway `V6`, stamped when a post becomes public) using `1/(1+days)^0.8` + deterministic daily jitter in `[0, 0.35]` seeded by `(postId, today in Asia/Baku)` so evergreen posts rotate daily while `?page=2` stays stable.
+- **Pass 2 — greedy diversity re-rank (`FeedRankingService`):** `EffectiveScore = BaseScore × 0.55^seenPerBlog`, adjacency penalty (×0.25 previous card, ×0.6 two cards back) and a mild active/archive weave (×0.85 per same hosting mode in the last 3 picks).
+- Applied to the default browse feed only (search results and source/author-scoped feeds keep their own ordering); candidate pool capped at `1,500` rows.
+- **Future:** replace `baseScore()` with `cosineSimilarity(userProfile, postEmbedding)` for "Sizin üçün" and keep Pass 2 untouched. Raise the pool cap or pre-rank in SQL beyond ~1,500 public posts.
+
+---
+
+## 12. Save for Later / Bookmarks (`Sonra oxu`) — ⏳ Planned (Phase A: Sprint 3 zero-signup; Phase B: Sprint 4 synced)
+
+### Idea
+- Readers should be able to **save posts to read later** and **bookmark blogs/authors they like**, without being forced to sign up.
+- Many readers discover `azblog` from Telegram/Facebook/X on a phone, skim, and want to come back to an essay later; mirrored essays are long reads.
+
+### Phase A — Zero-signup bookmarks (`localStorage`)
+- **Save a post:** bookmark toggle (`Sonra oxu` / `Saxlanıb`) on every feed card and on `/posts/{id}`; works for both mirrored posts and external-link posts (saved item stores `postId` only, resolves title/blog/URL from the server).
+- **Save a blog or author:** `İzlə` / `Saxla` button on source pages (`/?source={slug}`) and `/authors/{slug}`; the saved shelf shows their newest posts.
+- **`/saved` page:** two tabs — *Saxlanmış yazılar* (newest saved first, with `Oxundu` / remove actions, estimated reading time from `word_count`) and *Saxlanmış bloqlar və müəlliflər*; empty-state prompts explain the feature.
+- **Header indicator:** small saved-count badge next to search; mobile-friendly (44px targets).
+- **Portability:** `Export` / `Import` (JSON file or copy-paste string) so readers can move saves between devices before accounts exist; versioned `localStorage` key (`azblog.library.v1`).
+- **Server support:** `GET /api/posts?ids=1,2,3` (public, minimal DTO: id, title, blog, author, date, hosting mode, canonical URL) used by `/saved`; no personal data is stored server-side.
+- **Recommendations:** saved posts count as a stronger signal than passive reads in the future "Sizin üçün" feed.
+
+### Phase B — Synced library (with optional accounts, §9)
+- `user_post_interactions.is_bookmarked` (already sketched in §9) plus `user_followed_sources` / `user_followed_authors`.
+- On sign-up, offer to import the existing `localStorage` library so nothing is lost; the `/library` view shows *Saved*, *Liked* and *Read* shelves.
+- Optional: weekly digest of new posts from followed blogs/authors (reuses the newsletter infrastructure).
+
+### Implementation Sketch
+- Phase A is frontend-only plus one read-only endpoint; no migration needed. Add a small vanilla-JS module (`library.js`) used by `fragments/post-card.html`, `post/reader.html`, source and author pages.
+- Phase B: Flyway migration for `user_followed_sources(user_id, blog_id, created_at)` and `user_followed_authors(user_id, author_id, created_at)`, endpoints `PUT/DELETE /api/me/bookmarks/{postId}` and `/api/me/follows/...`.
+
+---
+
+## 13. Source Onboarding Playbook (Learned from the First 17 Sources) — ✅ Documented
+
+1. **Probe first:** call `/feeds/posts/default?alt=json` for totals, earliest/latest dates and author; check for hijacked domains (`arazbayram.blogspot.com`) and short feeds (full-page fallback exists).
+2. **Take canonical author names from `SOURCES_BACKLOG.md`** (not from feed metadata) and add aliases for transliterations/blog names in `authors.yaml` (`Ülvi Həsənli`, `Arzu Qeybulla`, `Cavanşir Ağamalıyev`).
+3. **Seed** via `sources.yaml` (restart seeds new blogs), ingest with `POST /admin/ingest/{id}?all=true`, mark `⏳ Wayback snapshots not checked yet` in `SOURCES_BACKLOG.md`.
+4. **Wayback backfill** (`archive_backfill: true`) for small blogs; skip very large ones until needed; retry on Archive.org `503`s.
+5. **Verify:** per-blog post/mirrored/media counts, public routes return `200`, then update `SOURCES_BACKLOG.md` and `ROADMAP.md`.
+
+---
+
+## 14. Embedded Video Preservation (YouTube, Vimeo & Legacy Blog Embeds) — ⏳ Planned (Sprint 3 / 4)
+
+### Idea
+- Many live-ingested and archived Azerbaijani blog posts—especially on older Blogspot blogs such as `hipermilli.blogspot.com` (Ülvi Həsənli)—rely on embedded YouTube videos (or Vimeo / SoundCloud / Dailymotion / legacy `<object>` Flash YouTube embeds) as the centerpiece of the post.
+- Currently, HTML-to-Markdown extraction and `MarkdownRendererService`'s strict `Jsoup` safelist strip `<iframe>`, `<object>`, and `<embed>` tags, leaving video-centric posts looking empty or missing key context (and often causing them to be flagged as low-word-count in triage).
+- We want to safely preserve and render supported video embeds inside the local reader (`/posts/{id}`) without opening arbitrary XSS vectors or bloating page loads.
+
+### Implementation Sketch
+- **Extraction (`ContentExtractor`):**
+  - Before converting post HTML to Markdown, detect video embeds across modern and legacy markup:
+    - `<iframe src="...">` (`youtube.com/embed/{id}`, `youtube-nocookie.com/embed/{id}`, `youtu.be/{id}`, `player.vimeo.com/video/{id}`, `dailymotion.com/embed/video/{id}`).
+    - Legacy 2007–2013 Blogger/WordPress `<object>` / `<embed>` Flash players (`youtube.com/v/{id}`, `youtube.googleapis.com/v/{id}`, plus Wayback-wrapped `web.archive.org/web/{ts}/http://www.youtube.com/v/{id}` URLs).
+    - Standalone YouTube/Vimeo watch URLs placed on their own paragraph (WordPress oEmbed style).
+  - Replace each recognized embed with a clean, portable Markdown placeholder/link format (e.g., a standalone fenced directive or normalized canonical watch URL such as `[YouTube video](https://www.youtube.com/watch?v={id})` or `::video[youtube]({id})`) so stored `archived_bodies.body_markdown` stays plain, safe Markdown rather than raw HTML.
+- **Safe Rendering (`MarkdownRendererService`):**
+  - Never allow arbitrary `<iframe>` tags through `READER_SAFELIST`. Instead, keep `Jsoup.clean(...)` strict, then post-process only allowlisted video placeholders/IDs into a responsive 16:9 wrapper (`<figure class="reader-video">`) with privacy-friendly embeds (`https://www.youtube-nocookie.com/embed/{id}`, `loading="lazy"`, `referrerpolicy="strict-origin-when-cross-origin"`, `allowfullscreen`) — or a lightweight click-to-load thumbnail facade (`i.ytimg.com/vi/{id}/hqdefault.jpg` + play button) that only loads the iframe on click for fast mobile performance.
+  - Include a small fallback caption/link underneath (e.g., *"YouTube-da aç ↗"*) in case a video has embedding disabled or was removed.
+- **Triage & Backfill:**
+  - Factor detected video embeds into `NoteworthyEvaluator` so short commentary posts built around a video aren't misjudged as empty stubs.
+  - Add a targeted re-extract/backfill pass (reusing existing re-extraction tooling) for already-ingested blogs known to contain embeds (starting with `hipermilli.blogspot.com`, `rasional.org`, etc.).

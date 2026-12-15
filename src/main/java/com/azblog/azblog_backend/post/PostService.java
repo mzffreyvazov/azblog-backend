@@ -114,6 +114,30 @@ public class PostService {
         );
     }
 
+    public List<Post> getPublicPostsByIds(List<Long> requestedIds) {
+        if (requestedIds == null || requestedIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> uniqueIds = requestedIds.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .limit(200)
+                .toList();
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Post> byId = postRepository.findAllByIdInWithBlog(uniqueIds).stream()
+                .filter(p -> p.getCurationStatus() == CurationStatus.PUBLISHED
+                        || p.getCurationStatus() == CurationStatus.FEATURED)
+                .collect(Collectors.toMap(Post::getId, Function.identity()));
+        List<Post> ordered = uniqueIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
+        hydratePostCollections(ordered);
+        return ordered;
+    }
+
     private void hydratePostCollections(List<Post> posts) {
         if (posts.isEmpty()) {
             return;

@@ -6,6 +6,18 @@
          th:with="placeholderUrl=${placeholderBanners.bannerForPost(post.id)}"
          class="post-card">
 
+    <button type="button"
+            class="card-bookmark-btn"
+            data-bookmark-btn
+            th:attr="data-post-id=${post.id}"
+            aria-pressed="false"
+            title="Sonra oxumaq üçün saxla"
+            aria-label="Sonra oxumaq üçün saxla">
+        <svg class="bookmark-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>
+    </button>
+
     <!-- Active External Link Card -->
     <a th:if="${post.effectiveHostingMode.name() == 'EXTERNAL_LINK'}"
        th:href="${post.canonicalUrl}"
