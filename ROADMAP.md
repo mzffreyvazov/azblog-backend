@@ -128,18 +128,18 @@
 4. **Two-Pass Feed Ranking — ✅ Done (`FEATURE_IDEAS.md` §11):** Flyway `V6` `curated_at`, `FeedRankingService` (BaseScore + greedy source-diversity decay), stable daily pagination.
 5. **Mobile UX — ✅ Implemented (needs real-device QA, `FEATURE_IDEAS.md` §8):** collapsible header menu + full-width search, horizontally scrollable topic pills, 44px touch targets, 17px reader typography with edge-to-edge images and scrollable tables, stacked admin triage actions.
 6. **Zero-Signup `Sonra oxu` Bookmarks — ⏳ Planned (`FEATURE_IDEAS.md` §12 Phase A):** `localStorage` bookmark button on cards and `/posts/{id}`, `/saved` page, saved blogs/authors, export/import.
-7. **Admin Editing, Security & Production Deployment Hardening — ⏳ Not started:**
-   - **Admin tag & topic editing on published posts (`FEATURE_IDEAS.md` §10):** inline tag/topic editor on `/posts/{id}`, raw `posts.tags` editing, `?q=` search in `/admin/triage`.
-   - Protect `/admin/**` with Spring Security form login / HTTP Basic (credentials via env vars `ADMIN_USER` / `ADMIN_PASSWORD`), keeping `/`, `/posts/**`, `/authors/**`, `/media/**`, and `/css/**` public.
-   - Production `Dockerfile` (multi-stage Maven build + JRE 21 slim) and `compose.prod.yaml` (app + `pgvector/pg17` + Caddy for automatic TLS + persistent volume or Cloudflare R2 for `/media`).
-   - Custom 404/error editorial pages, Open Graph meta tags for clean link sharing, and a database backup script.
+7. **Admin Editing, Security & Production Deployment Hardening — ✅ Done:**
+   - **Admin tag & topic editing on published posts (`FEATURE_IDEAS.md` §10):** inline tag/topic editor on `/posts/{id}`, raw `posts.tags` editing, `?q=` search in `/admin/triage` (inline reader editor done; `?q=` in `/admin/triage` optional follow-up).
+   - Protected `/admin/**` with Spring Security form login (`/admin/login`) + HTTP Basic (`ADMIN_USER` / `ADMIN_PASSWORD`, strong-password enforcement in `prod` profile), gated `.reader-triage-bar`, non-public posts, and admin header/empty-state links behind `ROLE_ADMIN`, and preserved CSRF protection on all admin POST actions while keeping `/`, `/posts/**`, `/authors/**`, `/saved`, `/api/posts/batch`, `/media/**`, and `/css/**` public.
+   - Production `Dockerfile` (multi-stage Maven build + layered JRE 21 slim, non-root `azblog` user), `docker-compose.prod.yml` (app + `pgvector/pg17` + Caddy automatic HTTPS + `pg-backup`), `application-prod.yml`, and `deploy/Caddyfile`.
+   - Custom editorial 404/500/403/fallback error pages, OpenGraph/Twitter/canonical/robots meta tags + `robots.txt`/`favicon.svg`, and automated daily/weekly PostgreSQL backup + restore scripts (`deploy/backup/`).
 8. **Scaling follow-ups noted during onboarding:** background job + progress for `check-external` and `resolveAll` once ~2,000+ mirrored posts, raise `FeedQueryRepository.MAX_RANKED_POOL` (1,500) beyond ~1,500 public posts, per-source error isolation/scheduled ingestion runs, LiveJournal strategy.
 
 **Definition of Done (Sprint 3):**
 - [x] 15+ blogs ingested and browsable with images, topics, author profiles, and pagination (17 live).
 - [x] Links between ingested posts route internally to `/posts/{id}`, and broken outbound links fall back to Wayback snapshots where available.
 - [x] Public views are comfortable on mobile viewports (pending real-device QA).
-- [ ] `/admin/**` requires authentication; app builds into a Docker image and deploys cleanly behind HTTPS.
+- [x] `/admin/**` requires authentication; app builds into a Docker image and deploys cleanly behind HTTPS.
 
 ---
 

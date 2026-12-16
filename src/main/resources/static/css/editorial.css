@@ -2324,3 +2324,155 @@ a {
     padding: 0 16px;
   }
 }
+
+
+/* Admin Login & Editorial Error Pages */
+.admin-logout-form {
+  flex-shrink: 0;
+}
+
+.login-shell,
+.error-shell {
+  max-width: 540px;
+  margin: 28px auto 48px;
+}
+
+.login-card,
+.error-shell {
+  background: var(--surface-archive);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  padding: 28px 32px;
+}
+
+.login-kicker,
+.error-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.login-title,
+.error-title {
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.login-subtitle,
+.error-desc {
+  margin: 0 0 22px;
+  font-size: 0.925rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.login-alert {
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+
+.login-alert.is-error {
+  border-left: 3px solid var(--accent);
+  color: var(--accent);
+}
+
+.login-alert.is-info {
+  border-left: 3px solid var(--text);
+  color: var(--text);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.login-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 0.9375rem;
+}
+
+.login-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.login-actions,
+.error-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.login-back-link {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.login-back-link:hover {
+  color: var(--accent);
+}
+
+.error-code {
+  font-family: var(--serif);
+  font-size: 3.25rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #d6d2c9;
+  margin-bottom: 10px;
+  letter-spacing: -0.03em;
+}
+
+.error-search-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.error-search-form .login-input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .login-card,
+  .error-shell {
+    padding: 22px 18px;
+  }
+  .error-search-form {
+    flex-direction: column;
+  }
+}

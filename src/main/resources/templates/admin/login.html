@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Redaksiya girişi — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+
+<main class="page-main">
+    <section class="login-shell" aria-labelledby="loginHeading">
+        <div class="login-card">
+            <div class="login-kicker">Redaksiya Bölməsi</div>
+            <h1 id="loginHeading" class="login-title">Admin girişi</h1>
+            <p class="login-subtitle">
+                Triage növbəsi, mənbə yeniləmələri və yazı redaktəsi yalnız redaksiya hesabı üçün açıqdır.
+            </p>
+
+            <div th:if="${param.error != null}" class="login-alert is-error" role="alert">
+                İstifadəçi adı və ya şifrə yanlışdır.
+            </div>
+            <div th:if="${param.logout != null}" class="login-alert is-info" role="status">
+                Hesabdan çıxış edildi.
+            </div>
+
+            <form th:action="@{/admin/login}" method="post" class="login-form">
+                <div class="login-field">
+                    <label for="username" class="login-label">İstifadəçi adı</label>
+                    <input type="text"
+                           id="username"
+                           name="username"
+                           class="login-input"
+                           autocomplete="username"
+                           required
+                           autofocus>
+                </div>
+                <div class="login-field">
+                    <label for="password" class="login-label">Şifrə</label>
+                    <input type="password"
+                           id="password"
+                           name="password"
+                           class="login-input"
+                           autocomplete="current-password"
+                           required>
+                </div>
+                <div class="login-actions">
+                    <button type="submit" class="btn btn-primary login-submit">Daxil ol</button>
+                    <a th:href="@{/}" class="login-back-link">← Kataloqa qayıt</a>
+                </div>
+            </form>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

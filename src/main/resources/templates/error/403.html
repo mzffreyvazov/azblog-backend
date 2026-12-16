@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org"
+      th:with="pageMeta=${T(com.azblog.azblog_backend.web.PageMeta).noIndex('Giriş məhdudlaşdırılıb (403) — azblog')}">
+<head th:replace="~{fragments/layout :: head('Giriş məhdudlaşdırılıb (403) — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(null, 'error', '', '')}"></header>
+
+<main class="page-main">
+    <section class="error-shell" aria-labelledby="errorTitle403">
+        <div class="error-code" aria-hidden="true">403</div>
+        <div class="error-kicker">Xəta 403 · Giriş icazəsi yoxdur</div>
+        <h1 id="errorTitle403" class="error-title">Bu səhifəyə giriş məhdudlaşdırılıb</h1>
+        <p class="error-desc">
+            Bu əməliyyat və ya bölmə üçün müvafiq icazəniz yoxdur, yaxud təhlükəsizlik sessiyanızın vaxtı bitib.
+        </p>
+        <div class="error-actions">
+            <a th:href="@{/}" class="btn btn-primary">Əsas səhifəyə qayıt</a>
+            <a th:href="@{/admin/login}" class="btn">Redaksiya girişi</a>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

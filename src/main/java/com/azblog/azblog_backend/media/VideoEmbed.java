@@ -127,6 +127,21 @@ public record VideoEmbed(Provider provider, String videoId) {
         return count;
     }
 
+    public static Optional<VideoEmbed> findFirstInMarkdown(String markdown) {
+        if (markdown == null || markdown.isBlank()) {
+            return Optional.empty();
+        }
+        Matcher m = DIRECTIVE_FIND.matcher(markdown);
+        while (m.find()) {
+            Optional<Provider> provider = Provider.fromKey(m.group(1));
+            String id = m.group(2);
+            if (provider.isPresent() && isValidId(provider.get(), id)) {
+                return Optional.of(new VideoEmbed(provider.get(), id));
+            }
+        }
+        return Optional.empty();
+    }
+
     public static String stripDirectives(String text) {
         if (text == null || text.isBlank()) {
             return "";

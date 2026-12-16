@@ -1,0 +1,16 @@
+.git
+.gitattributes
+.gitignore
+.idea
+.vscode
+target
+build
+data
+backups
+*.md
+*.log
+.env
+.env.*
+compose.yaml
+docker-compose.prod.yml
+deploy

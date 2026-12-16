@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org"
+      th:with="pageMeta=${T(com.azblog.azblog_backend.web.PageMeta).noIndex('Texniki xəta (500) — azblog')}">
+<head th:replace="~{fragments/layout :: head('Texniki xəta (500) — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(null, 'error', '', '')}"></header>
+
+<main class="page-main">
+    <section class="error-shell" aria-labelledby="errorTitle500">
+        <div class="error-code" aria-hidden="true">500</div>
+        <div class="error-kicker">Xəta 500 · Texniki xəta</div>
+        <h1 id="errorTitle500" class="error-title">Texniki xəta baş verdi</h1>
+        <p class="error-desc">
+            Sorğunuz emal edilərkən gözlənilməz server xətası yarandı. Bir neçə dəqiqə sonra yenidən cəhd edin və ya əsas səhifəyə qayıdın.
+        </p>
+        <div class="error-actions">
+            <a th:href="@{/}" class="btn btn-primary">Əsas səhifəyə qayıt</a>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

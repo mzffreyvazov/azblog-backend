@@ -8,6 +8,7 @@ import java.time.LocalDate;
 public class HostingProperties {
 
     private LocalDate mirrorBeforeDate = LocalDate.of(2015, 1, 1);
+    private String publicBaseUrl = "";
 
     public LocalDate getMirrorBeforeDate() {
         return mirrorBeforeDate;
@@ -17,5 +18,13 @@ public class HostingProperties {
         if (mirrorBeforeDate != null) {
             this.mirrorBeforeDate = mirrorBeforeDate;
         }
+    }
+
+    public String getPublicBaseUrl() {
+        return publicBaseUrl;
+    }
+
+    public void setPublicBaseUrl(String publicBaseUrl) {
+        this.publicBaseUrl = publicBaseUrl != null ? publicBaseUrl : "";
     }
 }

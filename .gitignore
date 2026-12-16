@@ -35,4 +35,12 @@ build/
 ### Local Media Storage ###
 data/
 
+### Local Secrets & Backups ###
+.env
+.env.*
+!.env.prod.example
+backups/
 
+
+
+/.env.prod.example

@@ -31,7 +31,10 @@ public class BookmarkApiController {
         if (request == null || request.ids() == null || request.ids().isEmpty()) {
             return List.of();
         }
-        List<Post> posts = postService.getPublicPostsByIds(request.ids());
+        List<Long> boundedIds = request.ids().size() > 500
+                ? request.ids().subList(0, 500)
+                : request.ids();
+        List<Post> posts = postService.getPublicPostsByIds(boundedIds);
         return posts.stream().map(this::toDto).toList();
     }
 

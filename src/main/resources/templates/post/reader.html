@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<html lang="az" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{fragments/layout :: head(${post.title} + ' — azblog arxiv')}"></head>
 <body>
 
@@ -11,10 +11,12 @@
             Əməliyyat tamamlandı.
         </div>
 
-        <a th:if="${fromTriage}"
+        <a sec:authorize="hasRole('ADMIN')"
+           th:if="${fromTriage}"
            th:href="@{/admin/triage(status=${triageStatus.name()}, author=${triageAuthor != '' ? triageAuthor : null}, page=${triagePage > 1 ? triagePage : null})}"
            class="reader-back">← Triage növbəsinə qayıt</a>
-        <a th:unless="${fromTriage}" th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
+        <a sec:authorize="!hasRole('ADMIN')" th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
+        <a sec:authorize="hasRole('ADMIN')" th:unless="${fromTriage}" th:href="@{/}" class="reader-back">← Bütün yazılara qayıt</a>
 
         <aside class="provenance-banner" aria-label="Arxiv mənbə məlumatı">
             <div class="provenance-label"
@@ -45,6 +47,10 @@
                         Wayback Machine nüsxəsi ↗
                     </a>
                 </span>
+                <span sec:authorize="hasRole('ADMIN')" th:if="${!showTriageBar}">
+                    <a th:href="@{/posts/{id}(id=${post.id}, fromTriage='1', status=${post.curationStatus.name()})}"
+                       class="provenance-link">Redaktə / Triage</a>
+                </span>
             </div>
             <div th:if="${showVideoFallbackNotice}" class="provenance-note">
                 Bu yazıda yerli güzgüdə bərpa edilə bilməyən video material ola bilər —
@@ -53,7 +59,7 @@
                    th:href="${post.waybackUrl}" target="_blank" rel="noopener noreferrer" class="provenance-link">Wayback nüsxəsinə ↗</a>
                 baxa bilərsiniz.
             </div>
-            <div th:if="${post.curationStatus.name() == 'PENDING' and !showTriageBar}" class="provenance-note">
+            <div sec:authorize="hasRole('ADMIN')" th:if="${post.curationStatus.name() == 'PENDING' and !showTriageBar}" class="provenance-note">
                 Bu yazı hələ <strong>PENDING</strong> statusundadır.
                 <a th:href="@{/admin/triage}" class="provenance-link">Triage növbəsinə qayıt</a>
             </div>
@@ -62,7 +68,7 @@
             </div>
         </aside>
 
-        <section th:if="${showTriageBar}" class="reader-triage-bar" aria-label="Redaksiya qərarı">
+        <section sec:authorize="hasRole('ADMIN')" th:if="${showTriageBar}" class="reader-triage-bar" aria-label="Redaksiya qərarı">
             <div class="reader-triage-head">
                 <div class="reader-triage-meta">
                     <span class="reader-triage-status" th:text="'Status: ' + ${post.curationStatus.name()}">Status: PENDING</span>
@@ -75,6 +81,7 @@
                    class="reader-triage-next">Keç (növbəti yazı) →</a>
             </div>
             <form class="reader-triage-form" method="post">
+                <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
                 <input type="hidden" name="returnTo" value="reader">
                 <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
                 <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
@@ -188,7 +195,7 @@
             <p>Məzmun yüklənir...</p>
         </div>
 
-        <section th:if="${showTriageBar}" class="reader-triage-bar reader-triage-bar-bottom" aria-label="Yazı sonu redaksiya qərarı">
+        <section sec:authorize="hasRole('ADMIN')" th:if="${showTriageBar}" class="reader-triage-bar reader-triage-bar-bottom" aria-label="Yazı sonu redaksiya qərarı">
             <div class="reader-triage-head">
                 <span class="reader-triage-status">Redaksiya qərarı</span>
                 <a th:if="${nextTriagePostId != null}"
@@ -196,6 +203,7 @@
                    class="reader-triage-next">Keç (növbəti yazı) →</a>
             </div>
             <form class="reader-triage-form" method="post">
+                <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
                 <input type="hidden" name="returnTo" value="reader">
                 <input type="hidden" name="returnStatus" th:value="${triageStatus.name()}">
                 <input type="hidden" name="returnAuthor" th:value="${triageAuthor}">
@@ -236,7 +244,7 @@
         </section>
     </article>
 
-    <div th:if="${showTriageBar}" id="readerToast" class="triage-toast" role="status" aria-live="polite" hidden></div>
+    <div sec:authorize="hasRole('ADMIN')" th:if="${showTriageBar}" id="readerToast" class="triage-toast" role="status" aria-live="polite" hidden></div>
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
@@ -263,7 +271,7 @@
 })();
 </script>
 
-<script th:if="${showTriageBar}">
+<script sec:authorize="hasRole('ADMIN')" th:if="${showTriageBar}">
 (function () {
     const toast = document.getElementById('readerToast');
     let toastTimer = null;

@@ -1,13 +1,68 @@
 <!DOCTYPE html>
-<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<html lang="az" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:fragment="head(pageTitle)">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title th:text="${pageTitle}">azblog — Azərbaycan bloq arxivi və kataloqu</title>
+    <title th:text="${pageMeta != null and pageMeta.title() != null ? pageMeta.title() : pageTitle}">azblog — Azərbaycan bloq arxivi və kataloqu</title>
+    <meta name="description"
+          th:if="${pageMeta != null and pageMeta.description() != null and !pageMeta.description().isEmpty()}"
+          th:content="${pageMeta.description()}">
+    <meta name="robots"
+          th:if="${pageMeta != null and pageMeta.noindex()}"
+          content="noindex, nofollow">
+    <link rel="canonical"
+          th:if="${pageMeta != null and pageMeta.canonicalUrl() != null and !pageMeta.canonicalUrl().isEmpty()}"
+          th:href="${pageMeta.canonicalUrl()}">
+    <meta property="og:site_name" content="azblog">
+    <meta property="og:locale" content="az_AZ">
+    <meta property="og:type"
+          th:content="${pageMeta != null and pageMeta.ogType() != null ? pageMeta.ogType() : 'website'}">
+    <meta property="og:title"
+          th:content="${pageMeta != null and pageMeta.title() != null ? pageMeta.title() : pageTitle}">
+    <meta property="og:description"
+          th:if="${pageMeta != null and pageMeta.description() != null and !pageMeta.description().isEmpty()}"
+          th:content="${pageMeta.description()}">
+    <meta property="og:url"
+          th:if="${pageMeta != null and pageMeta.canonicalUrl() != null and !pageMeta.canonicalUrl().isEmpty()}"
+          th:content="${pageMeta.canonicalUrl()}">
+    <meta property="og:image"
+          th:if="${pageMeta != null and pageMeta.imageUrl() != null and !pageMeta.imageUrl().isEmpty()}"
+          th:content="${pageMeta.imageUrl()}">
+    <meta property="og:image:alt"
+          th:if="${pageMeta != null and pageMeta.imageUrl() != null and !pageMeta.imageUrl().isEmpty() and pageMeta.imageAlt() != null}"
+          th:content="${pageMeta.imageAlt()}">
+    <meta property="article:published_time"
+          th:if="${pageMeta != null and pageMeta.publishedIso() != null}"
+          th:content="${pageMeta.publishedIso()}">
+    <meta property="article:author"
+          th:if="${pageMeta != null and pageMeta.authorName() != null and !pageMeta.authorName().isEmpty()}"
+          th:content="${pageMeta.authorName()}">
+    <meta property="article:section"
+          th:if="${pageMeta != null and pageMeta.sectionName() != null and !pageMeta.sectionName().isEmpty()}"
+          th:content="${pageMeta.sectionName()}">
+    <meta property="article:tag"
+          th:each="tag : ${pageMeta != null ? pageMeta.tags() : T(java.util.List).of()}"
+          th:content="${tag}">
+    <meta name="twitter:card"
+          th:content="${pageMeta != null and pageMeta.twitterCard() != null ? pageMeta.twitterCard() : 'summary'}">
+    <meta name="twitter:title"
+          th:content="${pageMeta != null and pageMeta.title() != null ? pageMeta.title() : pageTitle}">
+    <meta name="twitter:description"
+          th:if="${pageMeta != null and pageMeta.description() != null and !pageMeta.description().isEmpty()}"
+          th:content="${pageMeta.description()}">
+    <meta name="twitter:image"
+          th:if="${pageMeta != null and pageMeta.imageUrl() != null and !pageMeta.imageUrl().isEmpty()}"
+          th:content="${pageMeta.imageUrl()}">
+    <meta name="twitter:image:alt"
+          th:if="${pageMeta != null and pageMeta.imageUrl() != null and !pageMeta.imageUrl().isEmpty() and pageMeta.imageAlt() != null}"
+          th:content="${pageMeta.imageAlt()}">
+    <meta name="_csrf" th:if="${_csrf != null}" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:if="${_csrf != null}" th:content="${_csrf.headerName}">
+    <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&subset=latin-ext&display=swap" rel="stylesheet">
-    <link rel="stylesheet" th:href="@{/css/editorial.css(v='7')}">
+    <link rel="stylesheet" th:href="@{/css/editorial.css(v='8')}">
     <script defer th:src="@{/js/bookmarks.js(v='1')}"></script>
 </head>
 <body>
@@ -53,6 +108,7 @@
                 <button type="submit" class="search-btn">Axtar</button>
             </form>
             <a th:href="@{/admin/triage}"
+               sec:authorize="hasRole('ADMIN')"
                class="triage-link"
                th:classappend="${activeMode == ''} ? ' is-active' : ''">Triage</a>
         </div>

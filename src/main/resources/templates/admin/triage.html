@@ -13,6 +13,9 @@
                 Keyfiyyət filtrindən keçən yazılar avtomatik dərc olunur; yalnız zəif və ya qısa kimi işarələnən yazılar burada yoxlanılır.
             </p>
         </div>
+        <form th:action="@{/admin/logout}" method="post" class="admin-logout-form">
+            <button type="submit" class="btn">Çıxış</button>
+        </form>
     </div>
 
     <div th:if="${flashMessage != null}" class="flash-banner" th:text="${flashMessage}">
@@ -205,6 +208,7 @@
             </div>
 
             <form class="triage-actions" method="post">
+                <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
                 <input type="hidden" name="returnStatus" th:value="${activeStatus.name()}">
                 <input type="hidden" name="returnAuthor" th:value="${activeAuthor}">
                 <input type="hidden" name="returnPage" th:value="${triagePage.page()}">

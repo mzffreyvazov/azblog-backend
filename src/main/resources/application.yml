@@ -42,17 +42,49 @@ spring:
     encoding: UTF-8
     cache: false
 
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+  mvc:
+    problemdetails:
+      enabled: false
+
 server:
   port: ${SERVER_PORT:8888}
+  forward-headers-strategy: framework
+  shutdown: graceful
+  tomcat:
+    max-http-form-post-size: 2MB
   servlet:
     encoding:
       charset: UTF-8
       enabled: true
       force: true
+  error:
+    include-stacktrace: never
+    include-exception: false
+    include-message: never
+    include-binding-errors: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
 
 azblog:
   hosting:
     mirror-before-date: ${AZBLOG_MIRROR_BEFORE_DATE:2015-01-01}
+    public-base-url: ${AZBLOG_PUBLIC_BASE_URL:}
+  security:
+    admin-username: ${ADMIN_USER:admin}
+    admin-password: ${ADMIN_PASSWORD:azblog-dev-change-me}
+    require-strong-password: ${AZBLOG_REQUIRE_STRONG_ADMIN_PASSWORD:false}
   media:
     storage-dir: ${AZBLOG_MEDIA_DIR:./data/media}
     max-file-size-bytes: 10485760

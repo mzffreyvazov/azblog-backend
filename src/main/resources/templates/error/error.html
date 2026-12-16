@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org"
+      th:with="pageMeta=${T(com.azblog.azblog_backend.web.PageMeta).noIndex('Xəta — azblog')}">
+<head th:replace="~{fragments/layout :: head('Xəta — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(null, 'error', '', '')}"></header>
+
+<main class="page-main">
+    <section class="error-shell" aria-labelledby="errorTitleFallback">
+        <div class="error-code" aria-hidden="true" th:text="${status ?: 'Xəta'}">Xəta</div>
+        <div class="error-kicker" th:text="'Sorğu xətası · ' + (${status ?: '—'})">Sorğu xətası</div>
+        <h1 id="errorTitleFallback" class="error-title">Sorğu tamamlana bilmədi</h1>
+        <p class="error-desc">
+            Göstərilən ünvan və ya sorğu hazırda emal edilə bilmir. Əsas səhifəyə qayıdaraq kataloqu gəzə bilərsiniz.
+        </p>
+        <div class="error-actions">
+            <a th:href="@{/}" class="btn btn-primary">Əsas səhifəyə qayıt</a>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

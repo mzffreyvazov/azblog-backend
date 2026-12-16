@@ -116,3 +116,39 @@ authors:
       - "Kanan Karimzada"
       - "Kenan Kerimzade"
       - "kanankarim"
+
+  - display_name: "Orxan Abdulla"
+    slug: "orxan-abdulla"
+    aliases:
+      - "Orkhan Abdulla"
+      - "orxanabdulla"
+
+  - display_name: "Ramil Qafarov"
+    slug: "ramil-qafarov"
+    aliases:
+      - "Ramil Gafarov"
+      - "azadig"
+      - "Azadıq Biz"
+
+  - display_name: "Rövşən Əsədov"
+    slug: "rovsen-esedov"
+    aliases:
+      - "Rovshan Asadov"
+      - "Rovshen Asadov"
+      - "rovshanasadov.com"
+      - "rovshenasadov"
+
+  - display_name: "Elxan Eloğlu"
+    slug: "elxan-eloglu"
+    aliases:
+      - "El XAN ELOĞLU"
+      - "El Xan Eloğlu"
+      - "Elkhan Eloglu"
+      - "yeni-dovr"
+
+  - display_name: "Zaur Qurban"
+    slug: "zaur-qurban"
+    aliases:
+      - "zaur"
+      - "Zaur"
+      - "zaurqurban"

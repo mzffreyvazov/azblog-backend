@@ -127,4 +127,81 @@ class BloggerAtomIngestionStrategyTest {
         assertThat(post.bodyMarkdown()).contains("https://blogger.googleusercontent.com/img/b/smiles/s320/smiles.jpg");
         assertThat(post.bodyMarkdown()).contains("İstifadə etmək üçün yeni smayllar təklif edirəm.");
     }
+
+    @Test
+    void paginatesPastResponseSizeCappedPagesUsingOpenSearchTotalResults() {
+        ObjectMapper mapper = new ObjectMapper();
+        IngestionProperties props = new IngestionProperties();
+        String page1 = """
+                {
+                  "feed": {
+                    "openSearch$totalResults": { "$t": "4" },
+                    "entry": [
+                      {
+                        "published": { "$t": "2014-01-04T10:00:00.000Z" },
+                        "title": { "$t": "Yazı 1" },
+                        "content": { "$t": "<p>Birinci məqalənin mətni.</p>" },
+                        "link": [{ "rel": "alternate", "href": "https://zaurqurban.blogspot.com/2014/01/yazi-1.html" }]
+                      },
+                      {
+                        "published": { "$t": "2014-01-03T10:00:00.000Z" },
+                        "title": { "$t": "Yazı 2" },
+                        "content": { "$t": "<p>İkinci məqalənin mətni.</p>" },
+                        "link": [{ "rel": "alternate", "href": "https://zaurqurban.blogspot.com/2014/01/yazi-2.html" }]
+                      }
+                    ]
+                  }
+                }
+                """;
+        String page2 = """
+                {
+                  "feed": {
+                    "openSearch$totalResults": { "$t": "4" },
+                    "entry": [
+                      {
+                        "published": { "$t": "2014-01-02T10:00:00.000Z" },
+                        "title": { "$t": "Yazı 3" },
+                        "content": { "$t": "<p>Üçüncü məqalənin mətni.</p>" },
+                        "link": [{ "rel": "alternate", "href": "https://zaurqurban.blogspot.com/2014/01/yazi-3.html" }]
+                      },
+                      {
+                        "published": { "$t": "2014-01-01T10:00:00.000Z" },
+                        "title": { "$t": "Yazı 4" },
+                        "content": { "$t": "<p>Dördüncü məqalənin mətni.</p>" },
+                        "link": [{ "rel": "alternate", "href": "https://zaurqurban.blogspot.com/2014/01/yazi-4.html" }]
+                      }
+                    ]
+                  }
+                }
+                """;
+        IngestionHttpClient stubClient = new IngestionHttpClient(props) {
+            @Override
+            public String fetchUtf8(String url) {
+                if (url.contains("start-index=1")) {
+                    return page1;
+                }
+                if (url.contains("start-index=3")) {
+                    return page2;
+                }
+                throw new IllegalArgumentException("Unexpected URL: " + url);
+            }
+        };
+
+        BloggerAtomIngestionStrategy strategy = new BloggerAtomIngestionStrategy(
+                stubClient, new ContentExtractor(), props, mapper);
+
+        Blog blog = new Blog();
+        blog.setName("Zaur Qurban");
+        blog.setAuthor("Zaur Qurban");
+        blog.setBaseUrl("https://zaurqurban.blogspot.com/");
+        blog.setIngestMethod(IngestMethod.BLOGGER_ATOM);
+        blog.setHostingMode(HostingMode.EXTERNAL_LINK);
+
+        List<RawPost> collected = new java.util.ArrayList<>();
+        int count = strategy.fetchAndConsume(blog, Set.of(), 0, collected::add);
+
+        assertThat(count).isEqualTo(4);
+        assertThat(collected).extracting(RawPost::title)
+                .containsExactly("Yazı 1", "Yazı 2", "Yazı 3", "Yazı 4");
+    }
 }

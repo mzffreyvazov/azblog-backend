@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="az" xmlns:th="http://www.thymeleaf.org">
+<html lang="az" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{fragments/layout :: head('azblog — Azərbaycan bloq kataloqu və arxivi')}"></head>
 <body>
 
@@ -53,12 +53,14 @@
         <p th:if="${(query != null and !query.isEmpty()) or activeTopic != '' or activeAuthor != '' or activeSource != ''}">
             Seçilmiş filtr və ya axtarış sorğusuna uyğun nəticə tapılmadı.
         </p>
-        <p th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}">
+        <p sec:authorize="hasRole('ADMIN')"
+           th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}">
             Mənbələrdən yazıları çəkmək və dərc etmək üçün triage bölməsinə keçin.
         </p>
         <a th:if="${(query != null and !query.isEmpty()) or activeTopic != '' or activeAuthor != '' or activeSource != ''}"
            th:href="@{/}" class="btn btn-primary">Bütün yazılara qayıt</a>
-        <a th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}"
+        <a sec:authorize="hasRole('ADMIN')"
+           th:if="${(query == null or query.isEmpty()) and activeTopic == '' and activeAuthor == '' and activeSource == ''}"
            th:href="@{/admin/triage}" class="btn btn-primary">Triage növbəsinə bax</a>
     </div>
 

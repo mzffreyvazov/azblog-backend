@@ -10,9 +10,9 @@
 
 ---
 
-## 1. Already Fetched / Onboarded (17)
+## 1. Already Fetched / Onboarded (22)
 
-> *Last synced with live database: `2026-12-15` (**17** sources, **1,727** total posts [`955` public / `769` in triage / `3` rejected / `1,482` mirrored bodies], **44** unified authors, **1,365** stored local images, **1,501** tracked outbound links).*
+> *Last synced with live database: `2026-12-16` (**22** sources, **2,430** total posts [`2,225` public / `201` in triage / `4` rejected / `2,145` mirrored bodies], **49** unified authors, **2,284** stored local images, **2,973** tracked outbound links).*
 
 | Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -33,18 +33,18 @@
 | Firudin Allahverdi | https://fallahverdi.blogspot.com/ | `BLOGGER_ATOM` + Wayback | `ACTIVE` / Hybrid `<2015` | **71** (`42` / `29`) | 1 | `87` stored (`2` failed) | `69` mirrored (2009–2012) + `2` active 2026 external links; Wayback backfill ✅ (`+2` deleted May 2010 essays) |
 | Janice in Baku | https://janiceinbaku.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **311** (`80` / `230`) | 1 | `228` stored (`0` failed) | `311` mirrored bodies (2009–2011) · ⏳ **Wayback snapshots not checked yet** |
 | Kənan Kərimzadə | https://kanankarim.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **203** (`42` / `161`) | 1 | `233` stored (`10` failed) | `183` pre-2015 mirrored + `20` 2015 external; full-page short-feed fetch · ⏳ **Wayback snapshots not checked yet** |
+| Orxan Abdulla | https://orxanabdulla.blogspot.com/ | `BLOGGER_ATOM` + Wayback | `DORMANT_LIVE` / Hybrid `<2015` | **2** (`0` / `2`) | 1 | `0` *(external)* | `2` Oct 2018 live posts (`Keçmişə Məktub`); `1` deleted Jul 2011 post (`Dindar Ataistlər`) exists on Wayback under `?`-suffixed URL |
+| Ramil Qafarov | https://azadig.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **200** (`198` / `2`) | 1 | `387` stored (`2` failed) | `192` pre-2015 mirrored + `8` post-2015 external (`Azadıq Biz`, 2010–2016) · ⏳ **Wayback snapshots not checked yet** |
+| Rövşən Əsədov | https://rovshenasadov.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **104** (`70` / `34`) | 1 | `167` stored (`1` failed) | `103` pre-2015 mirrored + `1` post-2015 external (2011–2015); unified under `/authors/rovsen-esedov` · ⏳ **Wayback snapshots not checked yet** |
+| Yeni Dövr *(Elxan Eloğlu)* | https://yeni-dovr.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **235** (`120` / `115`) | 1 | `365` stored (`13` failed) | `235` mirrored bodies (2012–2014); author identified as **Elxan Eloğlu** (`El XAN ELOĞLU`) · ⏳ **Wayback snapshots not checked yet** |
+| Zaur Qurban | https://zaurqurban.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **162** (`114` / `48`) | 1 | `0` *(pre-2015 text-only)* | `133` pre-2015 mirrored + `29` post-2015 external (2011–2018); author confirmed **Zaur Qurban** (`zaur` aliased) · ⏳ **Wayback snapshots not checked yet** |
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (11)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (6)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
-| https://orxanabdulla.blogspot.com/ | Orxan Abdulla | Live / Check Archive | Verify live availability + Wayback snapshots |
-| https://azadig.blogspot.com/ | Ramil Qafarov | Live | — |
-| http://rovshenasadov.blogspot.com/ | Rövşən Əsədov | Live | — |
-| https://yeni-dovr.blogspot.com/ | — | Live | Identify author(s) & contact if available |
-| http://zaurqurban.blogspot.com/ | Zaur Qurban *(check)* | Live | Verify exact author name & contact |
 | http://kingwhim.blogspot.com/ | Şahnaz Həsənova | Live | — |
 | http://xeyali.blogspot.com/ | Əli İsmayılov | Live | — |
 | http://arastunorujlu.blogspot.com/ | Ərəstun Oruclu | Live | — |
@@ -133,8 +133,8 @@
 | Metric | Count |
 | :--- | :---: |
 | **Total sites tracked** | **88** |
-| **Already fetched & onboarded** | **17** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`) |
-| **Remaining in backlog** | **71** (`11` Live/Check Blogspot + `23` Live/Check WordPress/LiveJournal/Tumblr + `37` Wayback Archives) |
-| **Total ingested posts** | **1,727** (`955` published/featured · `769` pending triage · `3` rejected · `1,482` locally mirrored) |
-| **Unified canonical authors (`authors` table)** | **44** |
-| **Preserved local media assets** | **1,365 `STORED`** |
+| **Already fetched & onboarded** | **22** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`) |
+| **Remaining in backlog** | **66** (`6` Live/Check Blogspot + `23` Live/Check WordPress/LiveJournal/Tumblr + `37` Wayback Archives) |
+| **Total ingested posts** | **2,430** (`2,225` published/featured · `201` pending triage · `4` rejected · `2,145` locally mirrored) |
+| **Unified canonical authors (`authors` table)** | **49** |
+| **Preserved local media assets** | **2,284 `STORED`** |

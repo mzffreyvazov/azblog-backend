@@ -265,3 +265,79 @@ sources:
         - "/search/"
         - "/p/"
         - "/feeds/"
+
+  - name: "Orxan Abdulla"
+    author: "Orxan Abdulla"
+    base_url: "https://orxanabdulla.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      archive_backfill: true
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Ramil Qafarov"
+    author: "Ramil Qafarov"
+    base_url: "https://azadig.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Rövşən Əsədov"
+    author: "Rövşən Əsədov"
+    base_url: "https://rovshenasadov.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Yeni Dövr"
+    author: "Elxan Eloğlu"
+    base_url: "https://yeni-dovr.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Zaur Qurban"
+    author: "Zaur Qurban"
+    base_url: "https://zaurqurban.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"

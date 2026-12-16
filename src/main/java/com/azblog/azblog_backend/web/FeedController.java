@@ -11,11 +11,14 @@ import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostService;
+import com.azblog.azblog_backend.security.AdminSecurity;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicRepository;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,6 +40,7 @@ public class FeedController {
     private final AzDateFormatter azDateFormatter;
     private final PlaceholderBannerService placeholderBannerService;
     private final TriageService triageService;
+    private final PageMetaFactory pageMetaFactory;
 
     public FeedController(PostService postService,
                           BlogRepository blogRepository,
@@ -45,7 +49,8 @@ public class FeedController {
                           AuthorResolutionService authorResolutionService,
                           AzDateFormatter azDateFormatter,
                           PlaceholderBannerService placeholderBannerService,
-                          TriageService triageService) {
+                          TriageService triageService,
+                          PageMetaFactory pageMetaFactory) {
         this.postService = postService;
         this.blogRepository = blogRepository;
         this.topicService = topicService;
@@ -54,6 +59,7 @@ public class FeedController {
         this.azDateFormatter = azDateFormatter;
         this.placeholderBannerService = placeholderBannerService;
         this.triageService = triageService;
+        this.pageMetaFactory = pageMetaFactory;
     }
 
     @ModelAttribute("azDates")
@@ -73,6 +79,7 @@ public class FeedController {
                         @RequestParam(name = "author", required = false) String author,
                         @RequestParam(name = "q", required = false) String query,
                         @RequestParam(name = "page", defaultValue = "1") int page,
+                        HttpServletRequest request,
                         Model model) {
         String normalizedMode = normalizeMode(mode);
         HostingMode hostingMode = switch (normalizedMode) {
@@ -105,6 +112,9 @@ public class FeedController {
                 ? null
                 : authorResolutionService.findBySlugOrNameOrAlias(cleanAuthor).orElse(null);
 
+        String resolvedAuthorName = matchedAuthor != null ? matchedAuthor.getDisplayName() : cleanAuthor;
+        String cleanQuery = query != null ? query.trim() : "";
+
         model.addAttribute("feedPage", feedPage);
         model.addAttribute("posts", feedPage.posts());
         model.addAttribute("blogs", blogs);
@@ -116,24 +126,37 @@ public class FeedController {
         model.addAttribute("activeTopicName", activeTopicName);
         model.addAttribute("activeAuthor", cleanAuthor);
         model.addAttribute("activeAuthorSlug", matchedAuthor != null ? matchedAuthor.getSlug() : null);
-        model.addAttribute("activeAuthorName", matchedAuthor != null ? matchedAuthor.getDisplayName() : cleanAuthor);
-        model.addAttribute("query", query != null ? query.trim() : "");
+        model.addAttribute("activeAuthorName", resolvedAuthorName);
+        model.addAttribute("query", cleanQuery);
+        model.addAttribute("pageMeta", pageMetaFactory.forFeed(
+                request,
+                normalizedMode,
+                cleanSource,
+                activeSourceName,
+                cleanTopic,
+                activeTopicName,
+                cleanAuthor,
+                resolvedAuthorName,
+                cleanQuery,
+                feedPage.page()
+        ));
         return "feed/index";
     }
 
     @GetMapping("/saved")
-    public String saved(Model model) {
+    public String saved(HttpServletRequest request, Model model) {
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "saved");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
+        model.addAttribute("pageMeta", pageMetaFactory.forSaved(request));
         return "saved/index";
     }
 
     @GetMapping("/authors")
-    public String authors(Model model) {
+    public String authors(HttpServletRequest request, Model model) {
         model.addAttribute("authors", postService.getPublicAuthors());
         model.addAttribute("sources", postService.getPublicSources());
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
@@ -142,6 +165,7 @@ public class FeedController {
         model.addAttribute("activeTopic", "");
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
+        model.addAttribute("pageMeta", pageMetaFactory.forAuthorsDirectory(request));
         return "authors/index";
     }
 
@@ -149,6 +173,7 @@ public class FeedController {
     public String authorProfile(@PathVariable("slug") String slug,
                                 @RequestParam(name = "topic", required = false) String topic,
                                 @RequestParam(name = "page", defaultValue = "1") int page,
+                                HttpServletRequest request,
                                 Model model) {
         PostService.AuthorProfileView profile = postService.getAuthorProfile(slug, topic, page)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Author not found"));
@@ -170,6 +195,7 @@ public class FeedController {
         model.addAttribute("activeTopicName", activeTopicName);
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
+        model.addAttribute("pageMeta", pageMetaFactory.forAuthorProfile(request, profile));
         return "authors/profile";
     }
 
@@ -179,19 +205,31 @@ public class FeedController {
                          @RequestParam(name = "status", required = false) CurationStatus triageStatusParam,
                          @RequestParam(name = "author", required = false) String triageAuthorParam,
                          @RequestParam(name = "page", defaultValue = "1") int triagePageParam,
+                         Authentication authentication,
+                         HttpServletRequest request,
                          Model model) {
         PostService.ArchivedPostView view = postService.getArchivedPostForReader(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
         Post post = view.post();
-        if (post.getCurationStatus() == CurationStatus.REJECTED && !fromTriage) {
+        boolean isAdmin = AdminSecurity.isAdmin(authentication);
+        boolean isPublic = post.getCurationStatus() == CurationStatus.PUBLISHED
+                || post.getCurationStatus() == CurationStatus.FEATURED;
+        if (!isAdmin && !isPublic) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
         }
         if (post.getEffectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
-            return "redirect:" + post.getCanonicalUrl();
+            String canonicalUrl = post.getCanonicalUrl();
+            if (canonicalUrl == null || (!canonicalUrl.startsWith("http://") && !canonicalUrl.startsWith("https://"))) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+            }
+            return "redirect:" + canonicalUrl;
         }
 
-        boolean showTriageBar = fromTriage || post.getCurationStatus() == CurationStatus.PENDING;
+        boolean effectiveFromTriage = isAdmin && fromTriage;
+        boolean showTriageBar = isAdmin && (effectiveFromTriage
+                || post.getCurationStatus() == CurationStatus.PENDING
+                || post.getCurationStatus() == CurationStatus.REJECTED);
         CurationStatus triageStatus = triageStatusParam != null ? triageStatusParam : post.getCurationStatus();
         String cleanTriageAuthor = triageAuthorParam != null && !triageAuthorParam.isBlank()
                 ? triageAuthorParam.trim() : "";
@@ -211,7 +249,7 @@ public class FeedController {
         model.addAttribute("backlinks", view.backlinks());
         model.addAttribute("showVideoFallbackNotice", showVideoFallbackNotice);
         model.addAttribute("showTriageBar", showTriageBar);
-        model.addAttribute("fromTriage", fromTriage);
+        model.addAttribute("fromTriage", effectiveFromTriage);
         model.addAttribute("triageStatus", triageStatus);
         model.addAttribute("triageAuthor", cleanTriageAuthor);
         model.addAttribute("triagePage", safeTriagePage);
@@ -226,6 +264,7 @@ public class FeedController {
         model.addAttribute("activeTopic", "");
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
+        model.addAttribute("pageMeta", pageMetaFactory.forPost(request, post, view.archivedBody()));
         return "post/reader";
     }
 

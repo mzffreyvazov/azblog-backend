@@ -114,10 +114,12 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
                 throw new IllegalStateException("Invalid JSON from Blogger feed " + pageUrl + ": " + e.getMessage(), e);
             }
 
-            JsonNode entries = root.path("feed").path("entry");
+            JsonNode feedNode = root.path("feed");
+            JsonNode entries = feedNode.path("entry");
             if (!entries.isArray() || entries.isEmpty()) {
                 break;
             }
+            int totalResults = parseTotalResults(feedNode);
 
             for (JsonNode entry : entries) {
                 if (maxPosts > 0 && extractedCount >= maxPosts) {
@@ -130,15 +132,31 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
                 }
             }
 
-            if (entries.size() < PAGE_SIZE) {
+            startIndex += entries.size();
+            if (totalResults > 0) {
+                if (startIndex > totalResults) {
+                    break;
+                }
+            } else if (entries.size() < PAGE_SIZE) {
                 break;
             }
-            startIndex += entries.size();
         }
 
         log.info("Blogger feed ingestion completed for '{}': {} new posts extracted across {} page(s)",
                 blog.getName(), extractedCount, pageCount);
         return extractedCount;
+    }
+
+    private int parseTotalResults(JsonNode feedNode) {
+        String raw = feedNode.path("openSearch$totalResults").path("$t").asString("").trim();
+        if (raw.isEmpty()) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     public RawPost parseEntry(JsonNode entry,

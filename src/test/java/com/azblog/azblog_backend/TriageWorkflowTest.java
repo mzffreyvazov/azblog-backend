@@ -21,6 +21,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -45,7 +48,9 @@ class TriageWorkflowTest {
 
     @BeforeEach
     void setUp() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(wac).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(wac)
+                .apply(springSecurity())
+                .build();
     }
 
     @Test
@@ -53,13 +58,13 @@ class TriageWorkflowTest {
         FeedPage page1 = triageService.getPostsPage(CurationStatus.PENDING, null, 1);
         assertThat(page1.posts().size()).isLessThanOrEqualTo(TriageService.DEFAULT_PAGE_SIZE);
 
-        mockMvc.perform(get("/admin/triage"))
+        mockMvc.perform(get("/admin/triage").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("authorFilterTrigger")))
                 .andExpect(content().string(containsString("data-status-tab=\"PENDING\"")));
 
         if (page1.totalPages() > 1) {
-            mockMvc.perform(get("/admin/triage").param("page", "2"))
+            mockMvc.perform(get("/admin/triage").param("page", "2").with(user("admin").roles("ADMIN")))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("Səhifə 2 / " + page1.totalPages())));
         }
@@ -92,6 +97,8 @@ class TriageWorkflowTest {
         Long postId = readablePending.get(0);
 
         mockMvc.perform(post("/admin/triage/{id}/publish", postId)
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf())
                         .header("X-Requested-With", "XMLHttpRequest")
                         .param("returnStatus", "PENDING"))
                 .andExpect(status().isOk())
@@ -116,6 +123,7 @@ class TriageWorkflowTest {
         assertThat(expectedNext.get()).isEqualTo(readablePending.get(1));
 
         mockMvc.perform(get("/posts/{id}", firstId)
+                        .with(user("admin").roles("ADMIN"))
                         .param("fromTriage", "1")
                         .param("status", "PENDING"))
                 .andExpect(status().isOk())
@@ -124,6 +132,8 @@ class TriageWorkflowTest {
                 .andExpect(content().string(containsString("/posts/" + expectedNext.get())));
 
         mockMvc.perform(post("/admin/triage/{id}/publish", firstId)
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf())
                         .param("returnTo", "reader")
                         .param("returnStatus", "PENDING"))
                 .andExpect(status().is3xxRedirection())
@@ -136,24 +146,31 @@ class TriageWorkflowTest {
         assertThat(readablePublished).isNotEmpty();
         Long postId = readablePublished.get(0);
 
-        // Public reader view (no fromTriage) must NOT render the admin taxonomy editor,
-        // but MUST render the public bookmark button.
-        mockMvc.perform(get("/posts/{id}", postId))
+        // Public reader view (even with fromTriage=1) must NOT render the admin triage bar or taxonomy editor
+        // for anonymous visitors, while keeping the public bookmark button visible.
+        mockMvc.perform(get("/posts/{id}", postId)
+                        .param("fromTriage", "1")
+                        .param("status", "PUBLISHED"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("reader-bookmark-btn")))
+                .andExpect(content().string(not(containsString("reader-triage-bar"))))
                 .andExpect(content().string(not(containsString("readerTopicsForm"))))
                 .andExpect(content().string(not(containsString("readerTagsForm"))));
 
         // Admin triage reader view renders both inline topic and tag editors.
         mockMvc.perform(get("/posts/{id}", postId)
+                        .with(user("admin").roles("ADMIN"))
                         .param("fromTriage", "1")
                         .param("status", "PUBLISHED"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("reader-triage-bar")))
                 .andExpect(content().string(containsString("readerTopicsForm")))
                 .andExpect(content().string(containsString("readerTagsForm")));
 
         // AJAX topic update returns topicItems for live chip updates
         mockMvc.perform(post("/admin/triage/{id}/topics", postId)
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf())
                         .header("X-Requested-With", "XMLHttpRequest")
                         .param("topicSlugs", "tarix", "edebiyyat"))
                 .andExpect(status().isOk())
@@ -162,6 +179,8 @@ class TriageWorkflowTest {
 
         // AJAX raw tag update deduplicates and persists tags
         mockMvc.perform(post("/admin/triage/{id}/tags", postId)
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf())
                         .header("X-Requested-With", "XMLHttpRequest")
                         .param("tags", "bakı, tarix, Bakı,  arxiv "))
                 .andExpect(status().isOk())

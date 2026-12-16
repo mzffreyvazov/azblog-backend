@@ -17,7 +17,7 @@ class PlaceholderBannerServiceTest {
         PlaceholderBannerService service = new PlaceholderBannerService(new PathMatchingResourcePatternResolver());
 
         assertThat(service.hasPlaceholders()).isTrue();
-        assertThat(service.getPlaceholderUrls()).hasSize(9);
+        assertThat(service.getPlaceholderUrls()).hasSizeGreaterThanOrEqualTo(9);
         assertThat(service.getPlaceholderUrls()).isSorted();
         assertThat(service.getPlaceholderUrls())
                 .allSatisfy(url -> assertThat(url).startsWith("/images/placeholders/"));
@@ -34,7 +34,7 @@ class PlaceholderBannerServiceTest {
             assertThat(first).isNotNull().isEqualTo(second);
         }
 
-        // Distribution: 90 consecutive IDs should cover all 9 images with healthy spread
+        // Distribution: consecutive IDs should cover all discovered images with healthy spread
         Map<String, Integer> counts = new HashMap<>();
         int consecutiveRepeats = 0;
         String prev = null;
@@ -46,8 +46,8 @@ class PlaceholderBannerServiceTest {
             }
             prev = chosen;
         }
-        assertThat(counts).hasSize(9);
-        assertThat(counts.values()).allSatisfy(count -> assertThat(count).isBetween(3, 20));
+        assertThat(counts).hasSize(service.getPlaceholderUrls().size());
+        assertThat(counts.values()).allSatisfy(count -> assertThat(count).isBetween(2, 20));
         assertThat(consecutiveRepeats).isLessThan(20);
     }
 

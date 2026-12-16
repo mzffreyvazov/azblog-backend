@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="az" xmlns:th="http://www.thymeleaf.org"
+      th:with="pageMeta=${T(com.azblog.azblog_backend.web.PageMeta).noIndex('Səhifə tapılmadı (404) — azblog')}">
+<head th:replace="~{fragments/layout :: head('Səhifə tapılmadı (404) — azblog')}"></head>
+<body>
+
+<header th:replace="~{fragments/layout :: header(null, 'error', '', '')}"></header>
+
+<main class="page-main">
+    <section class="error-shell" aria-labelledby="errorTitle404">
+        <div class="error-code" aria-hidden="true">404</div>
+        <div class="error-kicker">Xəta 404 · Səhifə tapılmadı</div>
+        <h1 id="errorTitle404" class="error-title">Axtardığınız yazı və ya səhifə tapılmadı</h1>
+        <p class="error-desc">
+            Keçid köhnəlmiş, yazı hələ yoxlama mərhələsində və ya silinmiş ola bilər. Aşağıdakı axtarışdan istifadə edə və ya kataloqa qayıda bilərsiniz.
+        </p>
+
+        <form th:action="@{/}" method="get" class="error-search-form" role="search">
+            <input type="search"
+                   name="q"
+                   class="login-input"
+                   placeholder="Yazı və ya müəllif axtar…"
+                   aria-label="Yazı və ya müəllif axtar">
+            <button type="submit" class="btn btn-primary">Axtar</button>
+        </form>
+
+        <div class="error-actions">
+            <a th:href="@{/}" class="btn btn-primary">Əsas səhifəyə qayıt</a>
+            <a th:href="@{/authors}" class="btn">Müəlliflər və Mənbələr</a>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+
+</body>
+</html>

@@ -9,10 +9,12 @@ import com.azblog.azblog_backend.media.MediaBackfillService;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.security.AdminSecurity;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -68,6 +70,20 @@ public class AdminTriageController {
         return azDateFormatter;
     }
 
+    @GetMapping("/login")
+    public String login(Authentication authentication, Model model) {
+        if (AdminSecurity.isAdmin(authentication)) {
+            return "redirect:/admin/triage";
+        }
+        model.addAttribute("activeMode", "login");
+        model.addAttribute("activeSource", "");
+        model.addAttribute("activeTopic", "");
+        model.addAttribute("activeAuthor", "");
+        model.addAttribute("query", "");
+        model.addAttribute("pageMeta", PageMeta.noIndex("Redaksiya girişi — azblog"));
+        return "admin/login";
+    }
+
     @GetMapping("/triage")
     public String triage(@RequestParam(name = "status", defaultValue = "PENDING") CurationStatus status,
                          @RequestParam(name = "author", required = false) String author,
@@ -89,6 +105,7 @@ public class AdminTriageController {
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
         model.addAttribute("query", "");
+        model.addAttribute("pageMeta", PageMeta.noIndex("Redaksiya Triage — azblog"));
         return "admin/triage";
     }
 
