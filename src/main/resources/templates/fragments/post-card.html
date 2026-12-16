@@ -4,7 +4,7 @@
 
 <article th:fragment="card(post)"
          th:with="placeholderUrl=${placeholderBanners.bannerForPost(post.id)},
-                  resolvedCoverUrl=${@mediaUrls != null ? @mediaUrls.resolve(post.coverImageUrl) : post.coverImageUrl},
+                  resolvedCoverUrl=${mediaUrls != null ? mediaUrls.resolve(post.coverImageUrl) : post.coverImageUrl},
                   isEager=${eager != null and eager}"
          class="post-card">
 
