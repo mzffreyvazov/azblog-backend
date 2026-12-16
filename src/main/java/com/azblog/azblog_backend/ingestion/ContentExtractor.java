@@ -57,6 +57,10 @@ public class ContentExtractor {
             ".*\\.(?:jpg|jpeg|png|gif|webp|avif)(?:\\?.*)?$",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Set<String> INLINE_BASE64_IMAGE_MIMES = Set.of(
+            "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif"
+    );
+    private static final int MIN_INLINE_BASE64_CHARS = 256;
     private static final String VIDEO_TOKEN_PREFIX = "AZBLOGVIDEOTOKEN";
     private static final Pattern VIDEO_TOKEN_PATTERN = Pattern.compile(
             "AZBLOGVIDEOTOKEN:(youtube|vimeo|dailymotion):([A-Za-z0-9_\\\\-]{5,32}):AZBLOGVIDEOTOKEN"
@@ -111,6 +115,7 @@ public class ContentExtractor {
         }
 
         if (articleHtml == null || (!articleHtml.contains(VIDEO_TOKEN_PREFIX)
+                && !articleHtml.toLowerCase(Locale.ROOT).contains("<img")
                 && Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_EXPLICIT_SELECTOR_CHARS)) {
             for (String selector : FALLBACK_SELECTORS) {
                 Element candidate = doc.selectFirst(selector);
@@ -136,7 +141,7 @@ public class ContentExtractor {
         normalizeExcessiveEmphasis(cleanFragment);
         Safelist safelist = stripImages
                 ? Safelist.relaxed().removeTags("img")
-                : Safelist.relaxed().addTags("figure", "figcaption");
+                : Safelist.relaxed().addTags("figure", "figcaption").addProtocols("img", "src", "data");
         String sanitizedArticleHtml = Jsoup.clean(
                 cleanFragment.body().html(),
                 url,
@@ -202,6 +207,9 @@ public class ContentExtractor {
         Document doc = Jsoup.parseBodyFragment(htmlFragment);
         for (Element img : doc.select("img")) {
             String src = pickBestImageSrc(img);
+            if (src.startsWith("data:")) {
+                continue;
+            }
             src = WaybackUrlResolver.stripWaybackPrefix(src);
             if (isUsableImageUrl(src)) {
                 return src;
@@ -228,6 +236,63 @@ public class ContentExtractor {
         );
         visitor.visit(document);
         return found[0];
+    }
+
+    public boolean isInlineBase64ImageUri(String url) {
+        return normalizeInlineBase64ImageUri(url) != null;
+    }
+
+    public String normalizeInlineBase64ImageUri(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() < MIN_INLINE_BASE64_CHARS + 20) {
+            return null;
+        }
+        if (!trimmed.regionMatches(true, 0, "data:", 0, 5)) {
+            return null;
+        }
+        int comma = trimmed.indexOf(',');
+        if (comma <= 5 || comma > 80) {
+            return null;
+        }
+        String header = trimmed.substring(5, comma).toLowerCase(Locale.ROOT).trim();
+        int semicolon = header.indexOf(';');
+        if (semicolon <= 0) {
+            return null;
+        }
+        String mime = header.substring(0, semicolon).trim();
+        if (!INLINE_BASE64_IMAGE_MIMES.contains(mime)) {
+            return null;
+        }
+        boolean hasBase64 = false;
+        for (String param : header.substring(semicolon + 1).split(";")) {
+            if ("base64".equals(param.trim())) {
+                hasBase64 = true;
+                break;
+            }
+        }
+        if (!hasBase64) {
+            return null;
+        }
+        StringBuilder payload = new StringBuilder(trimmed.length() - comma - 1);
+        for (int i = comma + 1; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isWhitespace(c)) {
+                continue;
+            }
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=') {
+                payload.append(c);
+            } else {
+                return null;
+            }
+        }
+        if (payload.length() < MIN_INLINE_BASE64_CHARS) {
+            return null;
+        }
+        return "data:" + mime + ";base64," + payload;
     }
 
     public boolean isUsableImageUrl(String url) {
@@ -305,9 +370,12 @@ public class ContentExtractor {
             }
             String candidate = pickBestImageSrc(img);
             String resolved = resolveUrl(img, candidate, baseUrl);
-            resolved = WaybackUrlResolver.stripWaybackPrefix(resolved);
-            resolved = stripJetpackPendingParam(resolved);
-            if (!isUsableImageUrl(resolved)) {
+            boolean inlineData = isInlineBase64ImageUri(resolved);
+            if (!inlineData) {
+                resolved = WaybackUrlResolver.stripWaybackPrefix(resolved);
+                resolved = stripJetpackPendingParam(resolved);
+            }
+            if (!inlineData && !isUsableImageUrl(resolved)) {
                 img.remove();
                 continue;
             }
@@ -369,6 +437,12 @@ public class ContentExtractor {
             }
             return stripJetpackPendingParam(val);
         }
+        for (String attr : List.of("src", "data-orig-file", "data-src", "data-lazy-src")) {
+            String normalizedData = normalizeInlineBase64ImageUri(img.attr(attr));
+            if (normalizedData != null) {
+                return normalizedData;
+            }
+        }
         return "";
     }
 
@@ -388,6 +462,10 @@ public class ContentExtractor {
             return "";
         }
         String trimmed = rawUrl.trim();
+        String inlineData = normalizeInlineBase64ImageUri(trimmed);
+        if (inlineData != null) {
+            return inlineData;
+        }
         if (trimmed.startsWith("//")) {
             return "https:" + trimmed;
         }

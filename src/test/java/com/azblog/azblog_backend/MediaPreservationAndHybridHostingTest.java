@@ -2,6 +2,7 @@ package com.azblog.azblog_backend;
 
 import com.azblog.azblog_backend.blog.ActivityStatus;
 import com.azblog.azblog_backend.blog.Blog;
+import com.azblog.azblog_backend.blog.ExtractionConfig;
 import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.ingestion.IngestionHttpClient;
@@ -29,6 +30,9 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -239,6 +243,130 @@ class MediaPreservationAndHybridHostingTest {
         assertThat(result.failedCount()).isZero();
         assertThat(body.getBodyMarkdown()).contains("![Nəsimi](/media/");
         assertThat(post.getCoverImageUrl()).startsWith("/media/").endsWith(".png");
+    }
+
+    @Test
+    void contentExtractorPreservesInlineBase64RasterImagesAndRespectsLazyLoadHttpUrls() {
+        ContentExtractor extractor = new ContentExtractor();
+        String b64 = Base64.getEncoder().encodeToString(createTestPngBytes(320, 240));
+        // Insert a newline inside base64 to verify whitespace normalization
+        String wrappedB64 = b64.substring(0, 64) + "\n" + b64.substring(64);
+        String tinyGif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        String svgData = "data:image/svg+xml;base64," + "A".repeat(400);
+
+        String html = """
+                <html lang="az">
+                <body>
+                <div id="Blog1">
+                  <div class="post-body" id="post-body-123">
+                    <p>Bu, 5-ci sinif ədəbiyyat dərsliyidir.</p>
+                    <img alt="Dərslik" src="data:image/png;base64,%s" />
+                    <img alt="Lazy" src="data:image/png;base64,%s" data-src="https://example.az/full.jpg" />
+                    <img alt="Tiny" src="%s" />
+                    <img alt="Svg" src="%s" />
+                  </div>
+                </div>
+                </body>
+                </html>
+                """.formatted(wrappedB64, b64, tinyGif, svgData);
+
+        ExtractionConfig config = new ExtractionConfig();
+        config.setContentSelector("#Blog1 .post-body, .post-body[id^='post-body-']");
+
+        ContentExtractor.ExtractedContent extracted = extractor.extractFromHtml(
+                "https://zaurqurban.blogspot.com/2012/09/test.html", html, config, false);
+
+        assertThat(extracted.markdown()).contains("![Dərslik](data:image/png;base64," + b64 + ")");
+        assertThat(extracted.markdown()).contains("![Lazy](https://example.az/full.jpg)");
+        assertThat(extracted.markdown()).doesNotContain("R0lGODlh");
+        assertThat(extracted.markdown()).doesNotContain("image/svg+xml");
+
+        // Image-only post matched by explicit contentSelector must not be lost
+        String imageOnlyHtml = """
+                <html><body>
+                <div id="Blog1"><div class="post-body" id="post-body-999">
+                  <img alt="" src="data:image/png;base64,%s" />
+                </div></div>
+                <div class="sidebar">Lots of unrelated sidebar text that is way longer than eighty characters to trigger fallback.</div>
+                </body></html>
+                """.formatted(b64);
+        ContentExtractor.ExtractedContent imageOnly = extractor.extractFromHtml(
+                "https://zaurqurban.blogspot.com/2011/05/img-only.html", imageOnlyHtml, config, false);
+        assertThat(imageOnly.markdown()).contains("![](data:image/png;base64," + b64 + ")");
+        assertThat(imageOnly.plainText()).doesNotContain("sidebar text");
+
+        // extractFirstImageFromFragment should NOT return raw data: URIs for external cover fields
+        assertThat(extractor.extractFirstImageFromFragment("<img src=\"data:image/png;base64," + b64 + "\" />"))
+                .isNull();
+    }
+
+    @Test
+    void mediaPreservationDecodesAndStoresInlineBase64ImagesLocally() throws Exception {
+        MediaProperties mediaProps = new MediaProperties();
+        mediaProps.setStorageDir(tempDir.toString());
+        LocalFileMediaStorage storage = new LocalFileMediaStorage(mediaProps);
+
+        List<MediaAsset> savedAssets = new ArrayList<>();
+        MediaAssetRepository mediaRepo = (MediaAssetRepository) Proxy.newProxyInstance(
+                MediaAssetRepository.class.getClassLoader(),
+                new Class<?>[]{MediaAssetRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "save" -> {
+                        MediaAsset asset = (MediaAsset) args[0];
+                        savedAssets.add(asset);
+                        yield asset;
+                    }
+                    case "findByPostId" -> List.of();
+                    case "findByPostIdAndOriginalUrl", "findFirstByOriginalUrlAndStatus" -> Optional.empty();
+                    default -> null;
+                }
+        );
+
+        MediaPreservationService service = new MediaPreservationService(
+                mediaRepo,
+                storage,
+                new IngestionHttpClient(new IngestionProperties()),
+                mediaProps,
+                new ContentExtractor(),
+                createStubRepo(PostRepository.class),
+                createStubRepo(ArchivedBodyRepository.class),
+                new ObjectMapper()
+        );
+
+        Blog blog = new Blog();
+        blog.setBaseUrl("https://zaurqurban.blogspot.com/");
+        blog.setActivityStatus(ActivityStatus.DORMANT_LIVE);
+
+        Post post = new Post();
+        setPostId(post, 2635L);
+        post.setBlog(blog);
+
+        String validB64 = Base64.getEncoder().encodeToString(createTestPngBytes(644, 484));
+        String bogusB64 = Base64.getEncoder().encodeToString("not-a-valid-png-payload-".repeat(12).getBytes());
+
+        ArchivedBody body = new ArchivedBody();
+        body.setPost(post);
+        body.setBodyMarkdown("""
+                Bu, 5-ci sinif ədəbiyyat dərsliyidir.
+
+                ![](data:image/png;base64,%s)
+
+                ![](data:image/png;base64,%s)
+                """.formatted(validB64, bogusB64));
+
+        MediaPreservationService.PreservationResult result = service.preserveMediaForPost(post, body, true);
+
+        assertThat(result.storedCount()).isEqualTo(1);
+        assertThat(result.failedCount()).isEqualTo(1);
+        assertThat(body.getBodyMarkdown()).contains("![](/media/");
+        assertThat(body.getBodyMarkdown()).doesNotContain("data:image/");
+        assertThat(post.getCoverImageUrl()).startsWith("/media/").endsWith(".png");
+        assertThat(savedAssets).isNotEmpty();
+        MediaAsset storedAsset = savedAssets.getFirst();
+        assertThat(storedAsset.getOriginalUrl()).startsWith("data:sha256:");
+        assertThat(storedAsset.getStatus()).isEqualTo(MediaStatus.STORED);
+        assertThat(storedAsset.isCover()).isTrue();
+        assertThat(storage.exists(storedAsset.getStorageKey())).isTrue();
     }
 
     private void setPostId(Post post, Long id) throws Exception {

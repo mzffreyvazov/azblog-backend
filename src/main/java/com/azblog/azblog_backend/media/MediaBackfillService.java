@@ -19,6 +19,7 @@ import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,7 @@ public class MediaBackfillService {
     private final ContentExtractor contentExtractor;
     private final WaybackCdxIngestionStrategy waybackStrategy;
     private final NoteworthyEvaluator noteworthyEvaluator;
+    private final TransactionTemplate transactionTemplate;
 
     public MediaBackfillService(BlogRepository blogRepository,
                                 PostRepository postRepository,
@@ -62,7 +64,8 @@ public class MediaBackfillService {
                                 IngestionProperties ingestionProperties,
                                 ContentExtractor contentExtractor,
                                 WaybackCdxIngestionStrategy waybackStrategy,
-                                NoteworthyEvaluator noteworthyEvaluator) {
+                                NoteworthyEvaluator noteworthyEvaluator,
+                                TransactionTemplate transactionTemplate) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -74,6 +77,7 @@ public class MediaBackfillService {
         this.contentExtractor = contentExtractor;
         this.waybackStrategy = waybackStrategy;
         this.noteworthyEvaluator = noteworthyEvaluator;
+        this.transactionTemplate = transactionTemplate;
     }
 
     public List<BackfillSummary> backfillAll(boolean reExtractWayback) {
@@ -143,14 +147,26 @@ public class MediaBackfillService {
                     && archivedBody != null
                     && archivedBody.getWaybackTimestamp() != null
                     && !archivedBody.getWaybackTimestamp().isBlank();
-            boolean shouldReExtract = forceReExtract
-                    ? isArchivedCandidate
-                    : (reExtractWayback && isArchivedCandidate && !postsWithMedia.contains(post.getId()));
+            boolean isLiveCandidate = !isArchivedCandidate
+                    && blog.getActivityStatus() != ActivityStatus.ARCHIVED_ONLY
+                    && post.getCanonicalUrl() != null
+                    && !post.getCanonicalUrl().isBlank()
+                    && (archivedBody != null || blog.shouldMirrorLocally(post.getPublishedAt()));
+            ReExtractMode reExtractMode = ReExtractMode.NONE;
+            if (forceReExtract) {
+                if (isArchivedCandidate) {
+                    reExtractMode = ReExtractMode.WAYBACK;
+                } else if (isLiveCandidate) {
+                    reExtractMode = ReExtractMode.LIVE;
+                }
+            } else if (reExtractWayback && isArchivedCandidate && !postsWithMedia.contains(post.getId())) {
+                reExtractMode = ReExtractMode.WAYBACK;
+            }
             boolean needsMedia = needsMediaPreservation(post, archivedBody)
                     || (retryFailed && postsWithFailedMedia.contains(post.getId()));
 
-            if (shouldReExtract || needsMedia) {
-                eligible.add(new BackfillCandidate(post, archivedBody, shouldReExtract));
+            if (reExtractMode != ReExtractMode.NONE || needsMedia) {
+                eligible.add(new BackfillCandidate(post, archivedBody, reExtractMode));
             }
         }
 
@@ -174,6 +190,7 @@ public class MediaBackfillService {
         AtomicInteger storedImages = new AtomicInteger();
         AtomicInteger failedImages = new AtomicInteger();
         AtomicInteger waybackFetches = new AtomicInteger();
+        AtomicInteger liveFetches = new AtomicInteger();
         int totalEligible = eligible.size();
 
         log.info("Starting media backfill for '{}': {} eligible posts (poolSize={}, publishedOnly={}, forceReExtract={}, retryFailed={})",
@@ -185,7 +202,7 @@ public class MediaBackfillService {
                 futures.add(pool.submit(() -> {
                     Post post = candidate.post();
                     ArchivedBody archivedBody = candidate.archivedBody();
-                    if (candidate.shouldReExtract()) {
+                    if (candidate.reExtractMode() == ReExtractMode.WAYBACK) {
                         int fetchIdx = waybackFetches.getAndIncrement();
                         long delay = Math.min(500L, ingestionProperties.getWaybackDelayMs());
                         if (fetchIdx >= poolSize && delay > 0) {
@@ -197,6 +214,18 @@ public class MediaBackfillService {
                             }
                         }
                         reExtractArchivedSnapshot(blog, post, archivedBody, forceReExtract);
+                    } else if (candidate.reExtractMode() == ReExtractMode.LIVE) {
+                        int fetchIdx = liveFetches.getAndIncrement();
+                        if (fetchIdx >= poolSize) {
+                            try {
+                                Thread.sleep(120L);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                return;
+                            }
+                        }
+                        LiveReExtractResult liveResult = reExtractLiveArticle(blog, post, archivedBody);
+                        archivedBody = liveResult.archivedBody();
                     }
 
                     if (needsMediaPreservation(post, archivedBody)
@@ -249,7 +278,7 @@ public class MediaBackfillService {
             if (archivedBody == null) {
                 continue;
             }
-            candidates.add(new BackfillCandidate(post, archivedBody, true));
+            candidates.add(new BackfillCandidate(post, archivedBody, ReExtractMode.LIVE));
         }
 
         if (limit > 0 && candidates.size() > limit) {
@@ -369,11 +398,13 @@ public class MediaBackfillService {
                 && !archivedBody.getWaybackTimestamp().isBlank()) {
             reExtractArchivedSnapshot(post.getBlog(), post, archivedBody, true);
             reExtracted = true;
-        } else if (archivedBody != null
+        } else if ((archivedBody != null || post.getBlog().shouldMirrorLocally(post.getPublishedAt()))
                 && post.getBlog().getActivityStatus() != ActivityStatus.ARCHIVED_ONLY
                 && post.getCanonicalUrl() != null
                 && !post.getCanonicalUrl().isBlank()) {
-            reExtracted = reExtractLiveArticle(post.getBlog(), post, archivedBody);
+            LiveReExtractResult liveResult = reExtractLiveArticle(post.getBlog(), post, archivedBody);
+            archivedBody = liveResult.archivedBody();
+            reExtracted = liveResult.updated();
         }
 
         MediaPreservationService.PreservationResult result =
@@ -387,11 +418,11 @@ public class MediaBackfillService {
         );
     }
 
-    private boolean reExtractLiveArticle(Blog blog, Post post, ArchivedBody archivedBody) {
+    private LiveReExtractResult reExtractLiveArticle(Blog blog, Post post, ArchivedBody archivedBody) {
         try {
             String html = httpClient.fetchUtf8(post.getCanonicalUrl());
             if (html == null || html.isBlank()) {
-                return false;
+                return new LiveReExtractResult(archivedBody, false);
             }
             Document doc = Jsoup.parse(html, post.getCanonicalUrl());
             ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
@@ -403,11 +434,21 @@ public class MediaBackfillService {
             boolean acceptable = !extracted.markdown().isBlank()
                     && (extracted.wordCount() >= existingWords || hasVisualOrVideo);
             if (!acceptable) {
-                return false;
+                return new LiveReExtractResult(archivedBody, false);
             }
 
-            archivedBody.setBodyMarkdown(extracted.markdown());
-            archivedBodyRepository.save(archivedBody);
+            if (archivedBody == null) {
+                archivedBody = transactionTemplate.execute(status -> {
+                    Post managedPost = postRepository.getReferenceById(post.getId());
+                    ArchivedBody created = new ArchivedBody();
+                    created.setPost(managedPost);
+                    created.setBodyMarkdown(extracted.markdown());
+                    return archivedBodyRepository.save(created);
+                });
+            } else {
+                archivedBody.setBodyMarkdown(extracted.markdown());
+                archivedBody = archivedBodyRepository.save(archivedBody);
+            }
 
             boolean postChanged = false;
             if (extracted.wordCount() >= existingWords || existingWords == 0) {
@@ -429,14 +470,14 @@ public class MediaBackfillService {
             if (postChanged) {
                 postRepository.save(post);
             }
-            return true;
+            return new LiveReExtractResult(archivedBody, true);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return new LiveReExtractResult(archivedBody, false);
         } catch (Exception e) {
             log.warn("Could not re-extract live article {} for post {}: {}",
                     post.getCanonicalUrl(), post.getId(), e.getMessage());
-            return false;
+            return new LiveReExtractResult(archivedBody, false);
         }
     }
 
@@ -522,7 +563,7 @@ public class MediaBackfillService {
         }
         if (archivedBody != null && archivedBody.getBodyMarkdown() != null) {
             String md = archivedBody.getBodyMarkdown();
-            if (EXTERNAL_MARKDOWN_IMAGE.matcher(md).find()) {
+            if (EXTERNAL_MARKDOWN_IMAGE.matcher(md).find() || md.contains("](data:image/")) {
                 return true;
             }
             if ((cover == null || cover.isBlank()) && md.contains("(/media/")) {
@@ -532,7 +573,16 @@ public class MediaBackfillService {
         return false;
     }
 
-    private record BackfillCandidate(Post post, ArchivedBody archivedBody, boolean shouldReExtract) {
+    private enum ReExtractMode {
+        NONE,
+        WAYBACK,
+        LIVE
+    }
+
+    private record LiveReExtractResult(ArchivedBody archivedBody, boolean updated) {
+    }
+
+    private record BackfillCandidate(Post post, ArchivedBody archivedBody, ReExtractMode reExtractMode) {
     }
 
     public record BackfillSummary(Long blogId, String blogName, int processedPosts, int storedImages, int failedImages) {

@@ -28,6 +28,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -111,7 +112,7 @@ public class MediaPreservationService {
             Map<String, Boolean> uniqueUrls = new LinkedHashMap<>();
             for (MarkdownImageRef ref : refs) {
                 String rawUrl = ref.url();
-                if (!rawUrl.startsWith("/media/")) {
+                if (!rawUrl.startsWith("/media/") && !contentExtractor.isInlineBase64ImageUri(rawUrl)) {
                     String cleanOriginal = WaybackUrlResolver.stripWaybackPrefix(rawUrl);
                     if (contentExtractor.isUsableImageUrl(cleanOriginal)) {
                         uniqueUrls.putIfAbsent(cleanOriginal, false);
@@ -155,6 +156,7 @@ public class MediaPreservationService {
         }
 
         String firstLocalBodyUrl = null;
+        MediaAsset firstStoredBodyAsset = null;
         if (archivedBody != null && !markdown.isBlank()) {
             List<SpanReplacement> replacements = new ArrayList<>();
 
@@ -163,6 +165,26 @@ public class MediaPreservationService {
                 if (rawUrl.startsWith("/media/")) {
                     if (firstLocalBodyUrl == null) {
                         firstLocalBodyUrl = rawUrl;
+                    }
+                    continue;
+                }
+                if (contentExtractor.isInlineBase64ImageUri(rawUrl)) {
+                    MediaAsset inlineAsset = storeInlineDataImage(post, rawUrl, false);
+                    if (inlineAsset != null
+                            && inlineAsset.getStatus() == MediaStatus.STORED
+                            && inlineAsset.getStorageKey() != null) {
+                        if (resolvedByRawUrl.putIfAbsent(inlineAsset.getOriginalUrl(), inlineAsset) == null) {
+                            storedCount++;
+                        }
+                        String localUrl = "/media/" + inlineAsset.getStorageKey();
+                        if (firstLocalBodyUrl == null) {
+                            firstLocalBodyUrl = localUrl;
+                            firstStoredBodyAsset = inlineAsset;
+                        }
+                        replacements.add(new SpanReplacement(ref.urlStart(), ref.urlEnd(), localUrl));
+                    } else {
+                        failedCount++;
+                        replacements.add(new SpanReplacement(ref.removeStart(), ref.removeEnd(), ""));
                     }
                     continue;
                 }
@@ -187,6 +209,7 @@ public class MediaPreservationService {
                     String localUrl = "/media/" + asset.getStorageKey();
                     if (firstLocalBodyUrl == null) {
                         firstLocalBodyUrl = localUrl;
+                        firstStoredBodyAsset = asset;
                     }
                     replacements.add(new SpanReplacement(ref.urlStart(), ref.urlEnd(), localUrl));
                 } else {
@@ -233,6 +256,10 @@ public class MediaPreservationService {
             }
         } else if (firstLocalBodyUrl != null) {
             newCover = firstLocalBodyUrl;
+            if (firstStoredBodyAsset != null && !firstStoredBodyAsset.isCover()) {
+                firstStoredBodyAsset.setCover(true);
+                mediaAssetRepository.save(firstStoredBodyAsset);
+            }
         }
 
         if (retryFailed) {
@@ -361,6 +388,70 @@ public class MediaPreservationService {
 
         asset.setStatus(MediaStatus.FAILED);
         return mediaAssetRepository.save(asset);
+    }
+
+    private MediaAsset storeInlineDataImage(Post post, String rawDataUri, boolean isCover) {
+        String normalized = contentExtractor.normalizeInlineBase64ImageUri(rawDataUri);
+        if (normalized == null) {
+            return null;
+        }
+        int comma = normalized.indexOf(',');
+        String payload = normalized.substring(comma + 1);
+        long maxBytes = mediaProperties.getMaxFileSizeBytes();
+        if ((payload.length() * 3L) / 4L > maxBytes + 4L) {
+            log.debug("Rejected oversized inline base64 image for post {} ({} chars)", post.getId(), payload.length());
+            return null;
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(payload);
+        } catch (IllegalArgumentException e) {
+            log.debug("Failed decoding inline base64 image for post {}: {}", post.getId(), e.getMessage());
+            return null;
+        }
+        if (bytes.length > maxBytes) {
+            log.debug("Rejected oversized decoded inline image for post {} ({} bytes)", post.getId(), bytes.length);
+            return null;
+        }
+        ValidatedImage validated = validateImageBytes(bytes);
+        if (validated == null) {
+            log.debug("Rejected invalid/tiny inline base64 image for post {}", post.getId());
+            return null;
+        }
+        String sha256 = sha256Hex(bytes);
+        String syntheticOriginalUrl = "data:sha256:" + sha256;
+
+        Optional<MediaAsset> existingForPost =
+                mediaAssetRepository.findByPostIdAndOriginalUrl(post.getId(), syntheticOriginalUrl);
+        if (existingForPost.isPresent()) {
+            MediaAsset existing = existingForPost.get();
+            if (isCover && !existing.isCover()) {
+                existing.setCover(true);
+                mediaAssetRepository.save(existing);
+            }
+            if (existing.getStatus() == MediaStatus.STORED
+                    && existing.getStorageKey() != null
+                    && mediaStorage.exists(existing.getStorageKey())) {
+                return existing;
+            }
+        }
+
+        try {
+            String storageKey = mediaStorage.store(sha256, validated.extension(), bytes);
+            MediaAsset asset = existingForPost.orElseGet(MediaAsset::new);
+            asset.setPost(post);
+            asset.setOriginalUrl(syntheticOriginalUrl);
+            asset.setWaybackUrl(null);
+            asset.setStorageKey(storageKey);
+            asset.setContentType(validated.mimeType());
+            asset.setSha256(sha256);
+            asset.setCover(asset.isCover() || isCover);
+            asset.setStatus(MediaStatus.STORED);
+            return mediaAssetRepository.save(asset);
+        } catch (IOException e) {
+            log.warn("Failed storing inline base64 image for post {}: {}", post.getId(), e.getMessage());
+            return null;
+        }
     }
 
     private MediaAsset tryDownloadCandidates(MediaAsset asset, Iterable<String> candidates) {
