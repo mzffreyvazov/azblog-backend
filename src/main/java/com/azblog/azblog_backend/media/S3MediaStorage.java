@@ -11,8 +11,13 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -26,13 +31,20 @@ public class S3MediaStorage implements MediaStorage, AutoCloseable {
             Pattern.compile("^[a-f0-9]{64}\\.(jpg|jpeg|png|gif|webp|avif)$");
 
     private static final String IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+    private static final Duration PRESIGN_DURATION = Duration.ofHours(24);
 
     private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
     private final String bucket;
     private final String keyPrefix;
 
     public S3MediaStorage(S3Client s3Client, String bucket, String keyPrefix) {
+        this(s3Client, null, bucket, keyPrefix);
+    }
+
+    public S3MediaStorage(S3Client s3Client, S3Presigner s3Presigner, String bucket, String keyPrefix) {
         this.s3Client = s3Client;
+        this.s3Presigner = s3Presigner;
         this.bucket = bucket;
         this.keyPrefix = normalizePrefix(keyPrefix);
     }
@@ -55,6 +67,25 @@ public class S3MediaStorage implements MediaStorage, AutoCloseable {
                 .build();
         s3Client.putObject(request, RequestBody.fromBytes(bytes));
         return storageKey;
+    }
+
+    @Override
+    public Optional<URI> resolveDirectUrl(String storageKey) {
+        if (s3Presigner == null || storageKey == null || !SAFE_STORAGE_KEY.matcher(storageKey).matches()) {
+            return Optional.empty();
+        }
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                .signatureDuration(PRESIGN_DURATION)
+                .getObjectRequest(GetObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(toObjectKey(storageKey))
+                        .build())
+                .build();
+        try {
+            return Optional.of(s3Presigner.presignGetObject(presignRequest).url().toURI());
+        } catch (URISyntaxException e) {
+            return Optional.empty();
+        }
     }
 
     @Override
@@ -108,6 +139,9 @@ public class S3MediaStorage implements MediaStorage, AutoCloseable {
 
     @Override
     public void close() {
+        if (s3Presigner != null) {
+            s3Presigner.close();
+        }
         s3Client.close();
     }
 

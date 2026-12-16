@@ -3,6 +3,8 @@ package com.azblog.azblog_backend.media;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
@@ -15,8 +17,12 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 
 import java.io.ByteArrayInputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
@@ -105,5 +111,26 @@ class S3MediaStorageTest {
         when(s3.getObject(any(GetObjectRequest.class)))
                 .thenThrow(S3Exception.builder().statusCode(404).message("Not Found").build());
         assertThat(storage.loadResource(KEY)).isEmpty();
+    }
+
+    @Test
+    void resolveDirectUrlReturnsPresignedS3RedirectAndControllerUses302() throws Exception {
+        S3Client s3 = mock(S3Client.class);
+        S3Presigner presigner = mock(S3Presigner.class);
+        PresignedGetObjectRequest presigned = mock(PresignedGetObjectRequest.class);
+        URI expectedUri = URI.create("https://bucketeer-test.s3.us-east-1.amazonaws.com/media/" + KEY + "?X-Amz-Signature=abc");
+        when(presigned.url()).thenReturn(expectedUri.toURL());
+        when(presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(presigned);
+
+        S3MediaStorage storage = new S3MediaStorage(s3, presigner, "bucketeer-test", "media/");
+        assertThat(storage.resolveDirectUrl("../bad.jpg")).isEmpty();
+        assertThat(storage.resolveDirectUrl(KEY)).contains(expectedUri);
+
+        MediaController controller = new MediaController(storage);
+        ResponseEntity<Resource> response = controller.serveMedia(KEY);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
+        assertThat(response.getHeaders().getLocation()).isEqualTo(expectedUri);
+        assertThat(response.getHeaders().getCacheControl()).contains("max-age=43200");
+        verify(s3, never()).getObject(any(GetObjectRequest.class));
     }
 }

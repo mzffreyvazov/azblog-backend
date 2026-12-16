@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 @RestController
@@ -27,6 +29,14 @@ public class MediaController {
 
     @GetMapping("/media/{filename}")
     public ResponseEntity<Resource> serveMedia(@PathVariable("filename") String filename) {
+        Optional<URI> directUrl = mediaStorage.resolveDirectUrl(filename);
+        if (directUrl.isPresent()) {
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(directUrl.get())
+                    .cacheControl(CacheControl.maxAge(12, TimeUnit.HOURS).cachePublic())
+                    .build();
+        }
+
         Resource resource = mediaStorage.loadResource(filename)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Media not found"));
 

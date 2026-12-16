@@ -10,6 +10,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import java.net.URI;
 
@@ -26,24 +27,29 @@ public class MediaStorageConfig {
             return new LocalFileMediaStorage(properties);
         }
 
-        S3ClientBuilder builder = S3Client.builder()
-                .region(Region.of(s3.getRegion()));
+        Region region = Region.of(s3.getRegion());
+        S3ClientBuilder builder = S3Client.builder().region(region);
+        S3Presigner.Builder presignerBuilder = S3Presigner.builder().region(region);
 
         if (!s3.getAccessKeyId().isBlank() && !s3.getSecretAccessKey().isBlank()) {
-            builder.credentialsProvider(StaticCredentialsProvider.create(
+            StaticCredentialsProvider credentials = StaticCredentialsProvider.create(
                     AwsBasicCredentials.create(s3.getAccessKeyId(), s3.getSecretAccessKey())
-            ));
+            );
+            builder.credentialsProvider(credentials);
+            presignerBuilder.credentialsProvider(credentials);
         }
 
         if (!s3.getEndpoint().isBlank()) {
-            builder.endpointOverride(URI.create(s3.getEndpoint()))
-                    .serviceConfiguration(S3Configuration.builder()
-                            .pathStyleAccessEnabled(true)
-                            .build());
+            URI endpoint = URI.create(s3.getEndpoint());
+            S3Configuration pathStyle = S3Configuration.builder()
+                    .pathStyleAccessEnabled(true)
+                    .build();
+            builder.endpointOverride(endpoint).serviceConfiguration(pathStyle);
+            presignerBuilder.endpointOverride(endpoint).serviceConfiguration(pathStyle);
         }
 
-        log.info("MediaStorage: using S3 bucket '{}' (region='{}', prefix='{}')",
+        log.info("MediaStorage: using S3 bucket '{}' (region='{}', prefix='{}') with direct presigned redirects",
                 s3.getBucket(), s3.getRegion(), s3.getKeyPrefix());
-        return new S3MediaStorage(builder.build(), s3.getBucket(), s3.getKeyPrefix());
+        return new S3MediaStorage(builder.build(), presignerBuilder.build(), s3.getBucket(), s3.getKeyPrefix());
     }
 }
