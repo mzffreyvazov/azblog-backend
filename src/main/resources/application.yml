@@ -20,9 +20,9 @@ spring:
       - org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
 
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/azblog}
-    username: ${DB_USER:azblog}
-    password: ${DB_PASSWORD:azblog}
+    url: ${JDBC_DATABASE_URL:${DB_URL:jdbc:postgresql://localhost:5432/azblog}}
+    username: ${JDBC_DATABASE_USERNAME:${DB_USER:azblog}}
+    password: ${JDBC_DATABASE_PASSWORD:${DB_PASSWORD:azblog}}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -50,7 +50,7 @@ spring:
       enabled: false
 
 server:
-  port: ${SERVER_PORT:8888}
+  port: ${PORT:${SERVER_PORT:8888}}
   forward-headers-strategy: framework
   shutdown: graceful
   tomcat:
@@ -92,6 +92,13 @@ azblog:
     image-timeout-seconds: 15
     wayback-concurrency: 3
     live-concurrency: 6
+    s3:
+      bucket: ${BUCKETEER_BUCKET_NAME:${AZBLOG_MEDIA_S3_BUCKET:}}
+      region: ${BUCKETEER_AWS_REGION:${AZBLOG_MEDIA_S3_REGION:us-east-1}}
+      access-key-id: ${BUCKETEER_AWS_ACCESS_KEY_ID:${AZBLOG_MEDIA_S3_ACCESS_KEY_ID:}}
+      secret-access-key: ${BUCKETEER_AWS_SECRET_ACCESS_KEY:${AZBLOG_MEDIA_S3_SECRET_ACCESS_KEY:}}
+      endpoint: ${AZBLOG_MEDIA_S3_ENDPOINT:}
+      key-prefix: ${AZBLOG_MEDIA_S3_PREFIX:media/}
   ingestion:
     max-posts-per-run: 15
     wayback-delay-ms: 1500

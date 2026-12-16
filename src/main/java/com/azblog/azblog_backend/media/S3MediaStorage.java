@@ -1,0 +1,156 @@
+package com.azblog.azblog_backend.media;
+
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+
+import java.io.IOException;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * S3-compatible media storage (Heroku Bucketeer / AWS S3 / Cloudflare R2).
+ */
+public class S3MediaStorage implements MediaStorage, AutoCloseable {
+
+    static final Pattern SAFE_STORAGE_KEY =
+            Pattern.compile("^[a-f0-9]{64}\\.(jpg|jpeg|png|gif|webp|avif)$");
+
+    private static final String IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+    private final S3Client s3Client;
+    private final String bucket;
+    private final String keyPrefix;
+
+    public S3MediaStorage(S3Client s3Client, String bucket, String keyPrefix) {
+        this.s3Client = s3Client;
+        this.bucket = bucket;
+        this.keyPrefix = normalizePrefix(keyPrefix);
+    }
+
+    @Override
+    public String store(String sha256, String extension, byte[] bytes) throws IOException {
+        String storageKey = sha256 + "." + extension;
+        if (!SAFE_STORAGE_KEY.matcher(storageKey).matches()) {
+            throw new IllegalArgumentException("Invalid storage key: " + storageKey);
+        }
+        if (exists(storageKey)) {
+            return storageKey;
+        }
+        PutObjectRequest request = PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(toObjectKey(storageKey))
+                .contentType(resolveContentType(extension))
+                .cacheControl(IMMUTABLE_CACHE_CONTROL)
+                .contentLength((long) bytes.length)
+                .build();
+        s3Client.putObject(request, RequestBody.fromBytes(bytes));
+        return storageKey;
+    }
+
+    @Override
+    public Optional<Resource> loadResource(String storageKey) {
+        if (storageKey == null || !SAFE_STORAGE_KEY.matcher(storageKey).matches()) {
+            return Optional.empty();
+        }
+        try {
+            ResponseInputStream<GetObjectResponse> stream = s3Client.getObject(
+                    GetObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(toObjectKey(storageKey))
+                            .build()
+            );
+            Long contentLength = stream.response() != null ? stream.response().contentLength() : null;
+            return Optional.of(new S3StreamResource(stream, storageKey, contentLength));
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public boolean exists(String storageKey) {
+        if (storageKey == null || !SAFE_STORAGE_KEY.matcher(storageKey).matches()) {
+            return false;
+        }
+        try {
+            s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(bucket)
+                    .key(toObjectKey(storageKey))
+                    .build());
+            return true;
+        } catch (NoSuchKeyException e) {
+            return false;
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    public String toObjectKey(String storageKey) {
+        return keyPrefix + storageKey;
+    }
+
+    @Override
+    public void close() {
+        s3Client.close();
+    }
+
+    private static String normalizePrefix(String prefix) {
+        if (prefix == null || prefix.isBlank()) {
+            return "";
+        }
+        String trimmed = prefix.trim();
+        while (trimmed.startsWith("/")) {
+            trimmed = trimmed.substring(1);
+        }
+        return trimmed.isEmpty() || trimmed.endsWith("/") ? trimmed : trimmed + "/";
+    }
+
+    private static String resolveContentType(String extension) {
+        return switch (extension.toLowerCase(Locale.ROOT)) {
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            case "avif" -> "image/avif";
+            default -> "application/octet-stream";
+        };
+    }
+
+    private static final class S3StreamResource extends InputStreamResource {
+        private final String filename;
+        private final Long contentLength;
+
+        private S3StreamResource(ResponseInputStream<GetObjectResponse> stream, String filename, Long contentLength) {
+            super(stream, "S3 media " + filename);
+            this.filename = filename;
+            this.contentLength = contentLength;
+        }
+
+        @Override
+        public String getFilename() {
+            return filename;
+        }
+
+        @Override
+        public long contentLength() throws IOException {
+            return contentLength != null ? contentLength : super.contentLength();
+        }
+    }
+}

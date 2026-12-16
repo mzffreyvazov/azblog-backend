@@ -1,6 +1,5 @@
 package com.azblog.azblog_backend.media;
 
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.file.Path;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
@@ -29,13 +27,13 @@ public class MediaController {
 
     @GetMapping("/media/{filename}")
     public ResponseEntity<Resource> serveMedia(@PathVariable("filename") String filename) {
-        Path filePath = mediaStorage.resolvePath(filename)
+        Resource resource = mediaStorage.loadResource(filename)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Media not found"));
 
         return ResponseEntity.ok()
                 .contentType(resolveMediaType(filename))
                 .cacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable())
-                .body(new FileSystemResource(filePath));
+                .body(resource);
     }
 
     private MediaType resolveMediaType(String filename) {

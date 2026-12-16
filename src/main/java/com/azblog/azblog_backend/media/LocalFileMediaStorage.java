@@ -1,6 +1,7 @@
 package com.azblog.azblog_backend.media;
 
-import org.springframework.stereotype.Component;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,7 +10,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-@Component
 public class LocalFileMediaStorage implements MediaStorage {
 
     private static final Pattern SAFE_STORAGE_KEY =
@@ -46,6 +46,11 @@ public class LocalFileMediaStorage implements MediaStorage {
             }
             return storageKey;
         }
+    }
+
+    @Override
+    public Optional<Resource> loadResource(String storageKey) {
+        return resolvePath(storageKey).map(FileSystemResource::new);
     }
 
     @Override
