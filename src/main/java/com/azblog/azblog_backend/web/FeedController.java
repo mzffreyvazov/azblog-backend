@@ -32,6 +32,9 @@ import java.util.List;
 @Controller
 public class FeedController {
 
+    private static final int MAX_SEARCH_QUERY_LENGTH = 100;
+    private static final int MAX_FEED_PAGE = 1000;
+
     private final PostService postService;
     private final BlogRepository blogRepository;
     private final TopicService topicService;
@@ -88,8 +91,11 @@ public class FeedController {
             default -> null;
         };
 
-        FeedFilter filter = new FeedFilter(hostingMode, source, topic, author, query);
-        FeedPage feedPage = postService.getPublicFeedPage(filter, page);
+        String boundedQuery = normalizeSearchQuery(query);
+        int boundedPage = Math.max(1, Math.min(page, MAX_FEED_PAGE));
+
+        FeedFilter filter = new FeedFilter(hostingMode, source, topic, author, boundedQuery);
+        FeedPage feedPage = postService.getPublicFeedPage(filter, boundedPage);
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<TopicService.TopicSummary> topics = topicService.getPublicTopicSummaries();
 
@@ -113,7 +119,7 @@ public class FeedController {
                 : authorResolutionService.findBySlugOrNameOrAlias(cleanAuthor).orElse(null);
 
         String resolvedAuthorName = matchedAuthor != null ? matchedAuthor.getDisplayName() : cleanAuthor;
-        String cleanQuery = query != null ? query.trim() : "";
+        String cleanQuery = boundedQuery != null ? boundedQuery : "";
 
         model.addAttribute("feedPage", feedPage);
         model.addAttribute("posts", feedPage.posts());
@@ -276,6 +282,19 @@ public class FeedController {
                 .replace('ı', 'i')
                 .replace('í', 'i');
         return lower.contains("video");
+    }
+
+    private String normalizeSearchQuery(String query) {
+        if (query == null) {
+            return null;
+        }
+        String trimmed = query.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > MAX_SEARCH_QUERY_LENGTH
+                ? trimmed.substring(0, MAX_SEARCH_QUERY_LENGTH)
+                : trimmed;
     }
 
     private String normalizeMode(String mode) {

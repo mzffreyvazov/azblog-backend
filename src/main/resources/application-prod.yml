@@ -7,6 +7,7 @@ spring:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 20000
+      connection-init-sql: SET statement_timeout = '5s'
 
   web:
     resources:
@@ -16,6 +17,15 @@ spring:
           cache-public: true
 
 server:
+  max-http-request-header-size: 8KB
+  tomcat:
+    threads:
+      max: 50
+      min-spare: 5
+    max-connections: 400
+    accept-count: 50
+    connection-timeout: 10s
+    keep-alive-timeout: 15s
   compression:
     enabled: true
     min-response-size: 1024
