@@ -11,8 +11,9 @@
     <section class="author-profile-header">
         <div class="author-profile-top">
             <img th:if="${profile.avatarUrl() != null and !profile.avatarUrl().isEmpty()}"
-                 th:src="${profile.avatarUrl()}"
+                 th:src="${@mediaUrls != null ? @mediaUrls.resolve(profile.avatarUrl()) : profile.avatarUrl()}"
                  th:alt="${profile.displayName()}"
+                 decoding="async"
                  class="author-avatar">
             <div>
                 <div class="author-profile-kicker">Müəllif profili</div>

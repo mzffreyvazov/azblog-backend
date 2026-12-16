@@ -21,6 +21,14 @@ public interface MediaStorage {
         return Optional.empty();
     }
 
+    /**
+     * Optional remote origin (e.g. {@code https://bucket.s3.us-east-1.amazonaws.com})
+     * used for {@code <link rel="preconnect">} in HTML heads.
+     */
+    default Optional<String> remoteOrigin() {
+        return Optional.empty();
+    }
+
     default Optional<Path> resolvePath(String storageKey) {
         return Optional.empty();
     }

@@ -65,7 +65,7 @@
     </div>
 
     <section th:if="${!#lists.isEmpty(posts)}" class="editorial-grid" aria-label="Yazılar">
-        <th:block th:each="post : ${posts}">
+        <th:block th:each="post, postStat : ${posts}" th:with="eager=${postStat.index < 3}">
             <article th:replace="~{fragments/post-card :: card(${post})}"></article>
         </th:block>
     </section>

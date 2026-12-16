@@ -3,7 +3,9 @@
 <body>
 
 <article th:fragment="card(post)"
-         th:with="placeholderUrl=${placeholderBanners.bannerForPost(post.id)}"
+         th:with="placeholderUrl=${placeholderBanners.bannerForPost(post.id)},
+                  resolvedCoverUrl=${@mediaUrls != null ? @mediaUrls.resolve(post.coverImageUrl) : post.coverImageUrl},
+                  isEager=${eager != null and eager}"
          class="post-card">
 
     <button type="button"
@@ -26,21 +28,20 @@
        class="post-card-link">
 
         <div class="post-media">
-            <img th:if="${post.coverImageUrl != null}"
-                 th:src="${post.coverImageUrl}"
+            <img th:if="${resolvedCoverUrl != null}"
+                 th:src="${resolvedCoverUrl}"
                  th:alt="${post.title}"
-                 loading="lazy"
+                 th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}, data-fallback=${placeholderUrl}"
                  decoding="async"
-                 th:attr="data-fallback=${placeholderUrl}"
                  onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
-            <img th:if="${post.coverImageUrl == null and placeholderUrl != null}"
+            <img th:if="${resolvedCoverUrl == null and placeholderUrl != null}"
                  th:src="${placeholderUrl}"
                  th:alt="${post.title}"
-                 loading="lazy"
+                 th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}"
                  decoding="async"
                  onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
             <div class="media-placeholder"
-                 th:style="${post.coverImageUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                 th:style="${resolvedCoverUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
                 <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
                 <div class="media-placeholder-meta">
                     <span class="media-placeholder-tag">Aktiv bloq</span>
@@ -85,21 +86,20 @@
        class="post-card-link">
 
         <div class="post-media">
-            <img th:if="${post.coverImageUrl != null}"
-                 th:src="${post.coverImageUrl}"
+            <img th:if="${resolvedCoverUrl != null}"
+                 th:src="${resolvedCoverUrl}"
                  th:alt="${post.title}"
-                 loading="lazy"
+                 th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}, data-fallback=${placeholderUrl}"
                  decoding="async"
-                 th:attr="data-fallback=${placeholderUrl}"
                  onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
-            <img th:if="${post.coverImageUrl == null and placeholderUrl != null}"
+            <img th:if="${resolvedCoverUrl == null and placeholderUrl != null}"
                  th:src="${placeholderUrl}"
                  th:alt="${post.title}"
-                 loading="lazy"
+                 th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}"
                  decoding="async"
                  onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
             <div class="media-placeholder"
-                 th:style="${post.coverImageUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                 th:style="${resolvedCoverUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
                 <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
                 <div class="media-placeholder-meta">
                     <span class="media-placeholder-tag"

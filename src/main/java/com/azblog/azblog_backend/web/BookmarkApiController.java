@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.web;
 
+import com.azblog.azblog_backend.media.MediaUrlResolver;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.Topic;
@@ -17,13 +18,16 @@ public class BookmarkApiController {
     private final PostService postService;
     private final AzDateFormatter azDateFormatter;
     private final PlaceholderBannerService placeholderBannerService;
+    private final MediaUrlResolver mediaUrlResolver;
 
     public BookmarkApiController(PostService postService,
                                  AzDateFormatter azDateFormatter,
-                                 PlaceholderBannerService placeholderBannerService) {
+                                 PlaceholderBannerService placeholderBannerService,
+                                 MediaUrlResolver mediaUrlResolver) {
         this.postService = postService;
         this.azDateFormatter = azDateFormatter;
         this.placeholderBannerService = placeholderBannerService;
+        this.mediaUrlResolver = mediaUrlResolver;
     }
 
     @PostMapping("/batch")
@@ -54,7 +58,7 @@ public class BookmarkApiController {
                 post.getCanonicalUrl(),
                 "/posts/" + post.getId(),
                 post.getWaybackUrl(),
-                post.getCoverImageUrl(),
+                mediaUrlResolver.resolve(post.getCoverImageUrl()),
                 placeholderBannerService.bannerForPost(post.getId()),
                 post.getCurationStatus().name(),
                 azDateFormatter.day(post.getEffectivePublishedAt()),

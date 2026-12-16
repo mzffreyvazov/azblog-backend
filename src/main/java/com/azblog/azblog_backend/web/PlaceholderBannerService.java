@@ -75,7 +75,7 @@ public class PlaceholderBannerService {
             }
             List<String> sortedUrls = filenames.stream()
                     .sorted(String::compareTo)
-                    .map(name -> PUBLIC_PREFIX + name)
+                    .map(name -> PUBLIC_PREFIX + name + "?v=2")
                     .toList();
             log.info("Discovered {} placeholder banner images under static/images/placeholders/", sortedUrls.size());
             return sortedUrls;

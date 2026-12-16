@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.media.MediaUrlResolver;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import com.vladsch.flexmark.ext.autolink.AutolinkExtension;
 import com.vladsch.flexmark.ext.tables.TablesExtension;
@@ -11,6 +12,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.safety.Safelist;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -43,8 +45,14 @@ public class MarkdownRendererService {
 
     private final Parser parser;
     private final HtmlRenderer renderer;
+    private final MediaUrlResolver mediaUrlResolver;
 
     public MarkdownRendererService() {
+        this(null);
+    }
+
+    @Autowired
+    public MarkdownRendererService(MediaUrlResolver mediaUrlResolver) {
         MutableDataSet options = new MutableDataSet();
         options.set(Parser.EXTENSIONS, List.of(
                 TablesExtension.create(),
@@ -52,6 +60,7 @@ public class MarkdownRendererService {
         ));
         this.parser = Parser.builder(options).build();
         this.renderer = HtmlRenderer.builder(options).build();
+        this.mediaUrlResolver = mediaUrlResolver;
     }
 
     public String renderSafeHtml(String markdown) {
@@ -121,7 +130,11 @@ public class MarkdownRendererService {
                 img.remove();
                 continue;
             }
+            if (mediaUrlResolver != null) {
+                img.attr("src", mediaUrlResolver.resolve(src));
+            }
             img.attr("loading", "lazy");
+            img.attr("decoding", "async");
         }
 
         normalizeExcessiveEmphasis(doc);

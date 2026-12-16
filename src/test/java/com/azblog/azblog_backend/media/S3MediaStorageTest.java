@@ -125,6 +125,16 @@ class S3MediaStorageTest {
         S3MediaStorage storage = new S3MediaStorage(s3, presigner, "bucketeer-test", "media/");
         assertThat(storage.resolveDirectUrl("../bad.jpg")).isEmpty();
         assertThat(storage.resolveDirectUrl(KEY)).contains(expectedUri);
+        // Second lookup hits 6-day in-memory cache so browser disk cache sees identical URL
+        assertThat(storage.resolveDirectUrl(KEY)).contains(expectedUri);
+        verify(presigner, org.mockito.Mockito.times(1)).presignGetObject(any(GetObjectPresignRequest.class));
+        assertThat(storage.remoteOrigin()).contains("https://bucketeer-test.s3.us-east-1.amazonaws.com");
+
+        MediaUrlResolver resolver = new MediaUrlResolver(storage);
+        assertThat(resolver.resolve("/media/" + KEY)).isEqualTo(expectedUri.toString());
+        assertThat(resolver.resolve("/images/placeholders/banner-image-1.jpeg?v=2"))
+                .isEqualTo("/images/placeholders/banner-image-1.jpeg?v=2");
+        assertThat(resolver.getRemoteOrigin()).isEqualTo("https://bucketeer-test.s3.us-east-1.amazonaws.com");
 
         MediaController controller = new MediaController(storage);
         ResponseEntity<Resource> response = controller.serveMedia(KEY);
