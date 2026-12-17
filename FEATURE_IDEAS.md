@@ -154,7 +154,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 ### Idea
 - Keep the core reading, browsing, search, and `localStorage` recommendations completely **zero-signup** so casual visitors have zero friction.
 - Offer **optional reader sign-up** for returning readers who want to track their reading across devices:
-  - **Mark posts as read** (explicit toggle + optional auto-mark on open, with a subtle visual indicator on feed cards and a "Hide read" filter).
+  - **Mark posts as read (`Oxundu`):** explicit toggle + optional auto-mark on open, hiding marked posts from the user's main feed (see §15 for zero-signup + synced behavior).
   - **Like / appreciate posts** (and optionally **bookmark / save for later**), surfacing a personal reading history & liked-posts shelf.
   - Feed likes and read history into the personalized **"Sizin üçün" (For You)** recommendation engine (weighting liked posts higher than passively read ones).
 
@@ -216,7 +216,8 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 ### Phase B — Synced library (with optional accounts, §9)
 - `user_post_interactions.is_bookmarked` (already sketched in §9) plus `user_followed_sources` / `user_followed_authors`.
 - On sign-up, offer to import the existing `localStorage` library so nothing is lost; the `/library` view shows *Saved*, *Liked* and *Read* shelves.
-- Optional: weekly digest of new posts from followed blogs/authors (reuses the newsletter infrastructure).
+- Optional: weekly digest of new posts from followed blogs/authors (reuses the newsletter infrastructure in §16).
+- **Folders / Collections:** organize saved items into custom bookmark folders (see §17).
 
 ### Implementation Sketch
 - Phase A is frontend-only plus one read-only endpoint; no migration needed. Add a small vanilla-JS module (`library.js`) used by `fragments/post-card.html`, `post/reader.html`, source and author pages.
@@ -254,3 +255,96 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - **Triage & Backfill:**
   - Factor detected video embeds into `NoteworthyEvaluator` so short commentary posts built around a video aren't misjudged as empty stubs.
   - Add a targeted re-extract/backfill pass (reusing existing re-extraction tooling) for already-ingested blogs known to contain embeds (starting with `hipermilli.blogspot.com`, `rasional.org`, etc.).
+
+---
+
+## 15. "Oxundu" (Mark as Read) & Auto-Hide from Main Feed — ⏳ Planned
+
+### Idea
+- Readers browsing a large multi-blog feed quickly encounter posts they have already read.
+- Users should be able to mark any post as **`Oxundu`** directly from feed cards or the reader page (`/posts/{id}`), and **automatically remove/hide those marked posts from their main feed** so only unread/fresh writing remains visible.
+- Works **zero-signup** out of the box via `localStorage`, and syncs across devices once optional reader accounts (§9) are enabled.
+
+### Implementation Sketch
+- **Zero-signup (`localStorage`):**
+  - Store read post IDs (`readIds` with timestamps) in the versioned client store (`azblog.library.v1`, alongside §12 bookmarks).
+  - Add a lightweight `Oxundu` toggle button on every feed card (`fragments/post-card.html`) and on `/posts/{id}` (plus optional "mark as read on open" preference).
+  - When a post is marked `Oxundu`, smoothly remove/hide it from the main feed (`/`), show a brief undo toast (*"Oxundu kimi işarələndi — Geri al"*), and adjust pagination/refill (or fetch the next candidate batch from a lightweight feed JSON endpoint so pages don't look sparse after hiding many items).
+  - Provide a subtle feed filter toggle (*"Oxunmuşları göstər"*) and a dedicated read-history tab in `/saved` (or `/library`) so users can revisit or unmark posts anytime.
+- **Synced accounts (extends §9):**
+  - Persist `is_read` / `read_at` in `user_post_interactions` and exclude `is_read = TRUE` server-side in the main feed query when the user is signed in (unless `?showRead=true` is passed).
+  - On sign-up/login, merge existing `localStorage` `readIds` into `user_post_interactions`.
+
+---
+
+## 16. Email Newsletter & Curated Digests — ⏳ Planned (Sprint 4)
+
+### Idea
+- Many readers prefer receiving a periodic curated email digest (e.g., weekly top archived essays and newly published posts from active Azerbaijani blogs) rather than checking the feed manually.
+- Collect subscriber emails cleanly with double opt-in and one-click unsubscribe, and later support optional digests scoped to followed blogs/authors (§12 Phase B).
+
+### Implementation Sketch
+- **Subscription & Verification:**
+  - Minimalist email capture form (`POST /api/subscribe`) in the feed/footer/reader view.
+  - Flyway migration for `subscribers` (`id`, `email UNIQUE`, `status` [`PENDING`, `ACTIVE`, `UNSUBSCRIBED`], `confirm_token`, `unsubscribe_token`, `frequency` [`WEEKLY`, `MONTHLY`], `created_at`, `confirmed_at`).
+  - Send a lightweight confirmation link (double opt-in) via SMTP / transactional email API (e.g., Resend, Postmark, or SES) with an instant one-click unsubscribe URL on every email.
+- **Digest Generation & Sending:**
+  - Scheduled job (or admin-triggered send from `/admin/newsletter`) assembling a clean HTML + plain-text digest from recent `FEATURED` / high-scoring posts and newly onboarded archives.
+  - Track `newsletter_issues` / `last_sent_post_ids` so posts are never duplicated across consecutive digests.
+
+---
+
+## 17. Bookmark Folders & Collections (`Sonra oxu` Qovluqları) — ⏳ Planned (Extends §12)
+
+### Idea
+- As readers save dozens of essays, a single flat `Sonra oxu` list becomes hard to navigate.
+- Allow users to create custom **bookmark folders** (e.g., *"Tarix"*, *"Həftəsonu oxu"*, *"İqtisadiyyat araşdırmaları"*) to organize saved posts by topic, mood, or project.
+
+### Implementation Sketch
+- **Phase A — Zero-signup (`localStorage`):**
+  - Extend `azblog.library.v1` (§12) with `folders: [{ id, name, createdAt }]` and `folderIds: string[]` per saved post (defaulting to an *"Ümumi"* / uncategorized view).
+  - On `/saved`, add a folder sidebar/pill bar with **Create**, **Rename**, and **Delete** folder actions (deleting a folder keeps the saved posts in *"Bütün saxlanılanlar"*).
+  - When clicking the bookmark button on a card or `/posts/{id}`, save immediately with one tap and offer an optional quick-assign popover to pick or create a folder.
+  - Include folders in the JSON `Export` / `Import` portability payload.
+- **Phase B — Synced library (§9 & §12 Phase B):**
+  - Flyway migration for `bookmark_folders (id, user_id, name, position, created_at)` and `bookmark_folder_items (folder_id, post_id, added_at, PRIMARY KEY (folder_id, post_id))`.
+  - Endpoints `GET/POST /api/me/folders`, `PATCH/DELETE /api/me/folders/{id}`, and `PUT/DELETE /api/me/folders/{id}/posts/{postId}`.
+
+---
+
+## 18. Reader Feedback Section (Header / Footer → Email) — ⏳ Planned
+
+### Idea
+- Give visitors an immediate, zero-friction way to contact the maintainer from anywhere on the site (e.g., reporting a broken post/link, suggesting an Azerbaijani blog to archive, flagging a formatting/encoding bug, or sharing general feedback) without needing to hunt for an email address.
+
+### Implementation Sketch
+- **UI Placement:**
+  - Add a discreet *"Rəy bildir"* (Feedback) trigger in the site **footer** (and/or compact **header** / mobile menu) that opens a lightweight modal or expandable drawer.
+  - Fields: category (`Yeni bloq təklifi`, `Xəta / ölü keçid`, `Təklif / Ümumi rəy`), message textarea, optional reply email/name, and hidden page context (`pageUrl`, `postId` if opened on `/posts/{id}`).
+- **Backend & Email Delivery:**
+  - Endpoint `POST /api/feedback` with basic server-side validation, IP rate-limiting, and an invisible honeypot field (avoiding annoying CAPTCHAs).
+  - Forward submissions directly to the maintainer's configured inbox (`azblog.feedback.recipient-email`) via Spring Mail / SMTP (or transactional email provider), setting `Reply-To` when the reader provided an email.
+  - Optionally persist submissions in a `feedback_messages` table as a durable audit/fallback in case mail delivery temporarily fails.
+
+---
+
+## 19. "Star on GitHub" CTA (Header / Footer) — ⏳ Planned
+
+### Idea
+- Highlight that `azblog` is an open-source preservation project and invite developers, archivists, and readers to star the repository, follow progress, or contribute source lists/parsers.
+
+### Implementation Sketch
+- Add a clean **"Star on GitHub"** button/badge in the **footer** (and optionally a compact icon/link in the desktop **header** and mobile drawer), pointing to the configured GitHub repository URL (`azblog.site.github-url`, opened with `target="_blank" rel="noopener noreferrer"`).
+- Keep the badge lightweight (inline SVG GitHub + star icon; optional cached star count fetched asynchronously/server-side with a short TTL so page rendering never blocks on the GitHub API).
+
+---
+
+## 20. Creator Attribution ("Created by ...") & Other Projects (Footer) — ⏳ Planned
+
+### Idea
+- Give visitors context on who maintains `azblog`, provide direct personal links (`[my links]`), and showcase other projects built by the creator.
+
+### Implementation Sketch
+- Add a compact attribution block in the global **footer** (`fragments/footer.html`):
+  - **"Created by [Name / Handle]"** with configurable personal links (e.g., GitHub, LinkedIn, X/Twitter, personal website/blog — driven by `azblog.creator.*` properties or footer config so `[my links]` are easy to update).
+  - **"Other Projects"** row or compact list alongside/below the attribution (configurable list of `{ name, description, url }` items) to cross-link other tools, open-source repos, or writing projects by the creator without cluttering the reading layout.
