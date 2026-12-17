@@ -44,3 +44,6 @@ backups/
 
 
 /.env.prod.example
+
+### Local Study Notes ###
+.learn/

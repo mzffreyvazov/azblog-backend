@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Locale;
 
 @Controller
 public class FeedController {
@@ -96,20 +97,19 @@ public class FeedController {
 
         FeedFilter filter = new FeedFilter(hostingMode, source, topic, author, boundedQuery);
         FeedPage feedPage = postService.getPublicFeedPage(filter, boundedPage);
-        List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<TopicService.TopicSummary> topics = topicService.getPublicTopicSummaries();
 
         String cleanSource = source != null ? source.trim() : "";
-        String activeSourceName = blogs.stream()
-                .filter(b -> !cleanSource.isEmpty() && cleanSource.equalsIgnoreCase(b.getSlug()))
+        String activeSourceName = cleanSource.isEmpty()
+                ? ""
+                : blogRepository.findBySlug(cleanSource.toLowerCase(Locale.ROOT))
                 .map(Blog::getName)
-                .findFirst()
                 .orElse(cleanSource);
 
         String cleanTopic = topic != null ? topic.trim() : "";
         String activeTopicName = cleanTopic.isEmpty()
                 ? ""
-                : topicRepository.findBySlug(cleanTopic.toLowerCase())
+                : topicRepository.findBySlug(cleanTopic.toLowerCase(Locale.ROOT))
                 .map(Topic::getNameAz)
                 .orElse(cleanTopic);
 
@@ -123,7 +123,6 @@ public class FeedController {
 
         model.addAttribute("feedPage", feedPage);
         model.addAttribute("posts", feedPage.posts());
-        model.addAttribute("blogs", blogs);
         model.addAttribute("topics", topics);
         model.addAttribute("activeMode", normalizedMode);
         model.addAttribute("activeSource", cleanSource);
@@ -151,7 +150,6 @@ public class FeedController {
 
     @GetMapping("/saved")
     public String saved(HttpServletRequest request, Model model) {
-        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "saved");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
@@ -165,7 +163,6 @@ public class FeedController {
     public String authors(HttpServletRequest request, Model model) {
         model.addAttribute("authors", postService.getPublicAuthors());
         model.addAttribute("sources", postService.getPublicSources());
-        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "authors");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
@@ -194,7 +191,6 @@ public class FeedController {
         model.addAttribute("profile", profile);
         model.addAttribute("feedPage", profile.feedPage());
         model.addAttribute("posts", profile.feedPage().posts());
-        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "authors");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", cleanTopic);
@@ -264,7 +260,6 @@ public class FeedController {
             model.addAttribute("allTopics", topicService.getAllTopics());
             model.addAttribute("isManualTopics", !triageService.getManualTopicPostIds(List.of(post)).isEmpty());
         }
-        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
         model.addAttribute("activeMode", "archive");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");

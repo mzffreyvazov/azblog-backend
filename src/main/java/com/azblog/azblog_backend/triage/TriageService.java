@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.triage;
 
+import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedPage;
@@ -8,6 +9,7 @@ import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -126,30 +128,6 @@ public class TriageService {
     }
 
     @Transactional(readOnly = true)
-    public List<Post> getPostsByStatus(CurationStatus status) {
-        return getPostsByStatusAndAuthor(status, null);
-    }
-
-    @Transactional(readOnly = true)
-    public List<Post> getPostsByStatusAndAuthor(CurationStatus status, String author) {
-        String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
-        List<Post> posts = cleanAuthor == null
-                ? postRepository.findByCurationStatusWithBlog(status)
-                : postRepository.findByCurationStatusAndEffectiveAuthorWithBlog(status, cleanAuthor);
-        if (!posts.isEmpty()) {
-            List<Long> ids = posts.stream().map(Post::getId).toList();
-            Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
-            Map<Long, List<Topic>> topicsByPostId = topicService.getTopicsByPostIds(ids);
-            for (Post post : posts) {
-                post.setEffectiveHostingMode(
-                        PostService.resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
-                post.setCanonicalTopics(topicsByPostId.getOrDefault(post.getId(), List.of()));
-            }
-        }
-        return posts;
-    }
-
-    @Transactional(readOnly = true)
     public Set<Long> getManualTopicPostIds(List<Post> posts) {
         if (posts == null || posts.isEmpty()) {
             return Set.of();
@@ -193,6 +171,7 @@ public class TriageService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public Post updateStatus(Long postId, CurationStatus newStatus, String curatorNote) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));

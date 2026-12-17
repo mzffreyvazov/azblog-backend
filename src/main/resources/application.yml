@@ -2,23 +2,6 @@ spring:
   application:
     name: azblog-backend
 
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.model.ollama.autoconfigure.OllamaApiAutoConfiguration
-      - org.springframework.ai.model.ollama.autoconfigure.OllamaChatAutoConfiguration
-      - org.springframework.ai.model.ollama.autoconfigure.OllamaEmbeddingAutoConfiguration
-      - org.springframework.ai.model.ollama.autoconfigure.OllamaDecisionAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageConnectionAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpeechConnectionAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpeechAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionConnectionAutoConfiguration
-      - org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionAutoConfiguration
-      - org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
-
   datasource:
     url: ${JDBC_DATABASE_URL:${DB_URL:jdbc:postgresql://localhost:5432/azblog}}
     username: ${JDBC_DATABASE_USERNAME:${DB_USER:azblog}}
@@ -78,6 +61,8 @@ management:
       show-details: never
 
 azblog:
+  backfill:
+    on-startup: ${AZBLOG_BACKFILL_ON_STARTUP:true}
   hosting:
     mirror-before-date: ${AZBLOG_MIRROR_BEFORE_DATE:2015-01-01}
     public-base-url: ${AZBLOG_PUBLIC_BASE_URL:}

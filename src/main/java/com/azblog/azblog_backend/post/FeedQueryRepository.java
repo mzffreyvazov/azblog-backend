@@ -1,12 +1,21 @@
 package com.azblog.azblog_backend.post;
 
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.topic.TopicClassifier;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Executes filtered, relevance-ranked, and paginated public feed queries using PostgreSQL
@@ -32,12 +41,19 @@ public class FeedQueryRepository {
              || setweight(to_tsvector('simple', az_normalize(left(COALESCE(p.raw_text, ''), 100000))), 'C'))
             """;
 
+    private static final Pattern NON_TSQUERY_TOKEN = Pattern.compile("[^a-z0-9]+");
+    private static final int MAX_TSQUERY_TOKENS = 12;
+
     private final NamedParameterJdbcTemplate jdbc;
     private final FeedRankingService rankingService;
+    private final CacheManager cacheManager;
 
-    public FeedQueryRepository(NamedParameterJdbcTemplate jdbc, FeedRankingService rankingService) {
+    public FeedQueryRepository(NamedParameterJdbcTemplate jdbc,
+                               FeedRankingService rankingService,
+                               CacheManager cacheManager) {
         this.jdbc = jdbc;
         this.rankingService = rankingService;
+        this.cacheManager = cacheManager;
     }
 
     public PageIdResult findPublicFeedPage(FeedFilter filter, int requestedPage, int pageSize) {
@@ -60,16 +76,18 @@ public class FeedQueryRepository {
 
         if (filter.sourceSlug() != null && !filter.sourceSlug().isBlank()) {
             params.addValue("sourceSlug", filter.sourceSlug().trim());
-            fromWhere.append(" AND LOWER(b.slug) = LOWER(:sourceSlug)");
+            fromWhere.append(" AND b.slug = LOWER(:sourceSlug)");
         }
 
+        String normalizedTopicSlug = "";
         if (filter.topicSlug() != null && !filter.topicSlug().isBlank()) {
+            normalizedTopicSlug = filter.topicSlug().trim().toLowerCase(Locale.ROOT);
             params.addValue("topicSlug", filter.topicSlug().trim());
             fromWhere.append("""
                      AND EXISTS (
                          SELECT 1 FROM post_topics pt
                          JOIN topics t ON t.id = pt.topic_id
-                         WHERE pt.post_id = p.id AND LOWER(t.slug) = LOWER(:topicSlug)
+                         WHERE pt.post_id = p.id AND t.slug = LOWER(:topicSlug)
                      )
                     """);
         }
@@ -78,7 +96,7 @@ public class FeedQueryRepository {
             String cleanAuthor = filter.authorFilter().trim();
             params.addValue("authorFilter", cleanAuthor);
             params.addValue("authorNorm", TopicClassifier.azNormalize(cleanAuthor));
-            fromWhere.append(" AND (LOWER(a.slug) = LOWER(:authorFilter)")
+            fromWhere.append(" AND (a.slug = LOWER(:authorFilter)")
                     .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") = :authorNorm")
                     .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) = :authorNorm)")
                     .append(")");
@@ -88,18 +106,23 @@ public class FeedQueryRepository {
         String normQuery = TopicClassifier.azNormalize(rawQuery).trim();
         boolean hasQuery = !normQuery.isEmpty();
         boolean allowFuzzy = normQuery.length() >= 3;
+        String prefixTsQuery = hasQuery ? buildPrefixTsQuery(normQuery) : "";
+        boolean hasTsQuery = !prefixTsQuery.isEmpty();
 
         if (hasQuery) {
             params.addValue("qNorm", normQuery);
             params.addValue("qPattern", "%" + escapeLike(normQuery) + "%");
+            if (hasTsQuery) {
+                params.addValue("qTsQuery", prefixTsQuery);
+            }
             fromWhere.append(" AND (")
                     .append("az_normalize(p.title) LIKE :qPattern ESCAPE '\\'")
-                    .append(" OR az_normalize(COALESCE(p.excerpt, '')) LIKE :qPattern ESCAPE '\\'")
-                    .append(" OR az_normalize(left(COALESCE(p.raw_text, ''), 100000)) LIKE :qPattern ESCAPE '\\'")
                     .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") LIKE :qPattern ESCAPE '\\'")
                     .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) LIKE :qPattern ESCAPE '\\')")
-                    .append(" OR EXISTS (SELECT 1 FROM post_topics pt2 JOIN topics t2 ON t2.id = pt2.topic_id WHERE pt2.post_id = p.id AND (az_normalize(t2.name_az) LIKE :qPattern ESCAPE '\\' OR t2.slug LIKE :qPattern ESCAPE '\\'))")
-                    .append(" OR ").append(FTS_DOCUMENT_SQL).append(" @@ plainto_tsquery('simple', :qNorm)");
+                    .append(" OR EXISTS (SELECT 1 FROM post_topics pt2 JOIN topics t2 ON t2.id = pt2.topic_id WHERE pt2.post_id = p.id AND (az_normalize(t2.name_az) LIKE :qPattern ESCAPE '\\' OR t2.slug LIKE :qPattern ESCAPE '\\'))");
+            if (hasTsQuery) {
+                fromWhere.append(" OR ").append(FTS_DOCUMENT_SQL).append(" @@ to_tsquery('simple', :qTsQuery)");
+            }
             if (allowFuzzy) {
                 fromWhere.append(" OR word_similarity(:qNorm, az_normalize(p.title)) >= 0.35")
                         .append(" OR word_similarity(:qNorm, az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(")) >= 0.45");
@@ -110,7 +133,7 @@ public class FeedQueryRepository {
         boolean scopedToSource = (filter.sourceSlug() != null && !filter.sourceSlug().isBlank())
                 || (filter.authorFilter() != null && !filter.authorFilter().isBlank());
         if (!hasQuery && !scopedToSource) {
-            return findRankedPage(fromWhere.toString(), params, requestedPage, safePageSize);
+            return findRankedPage(fromWhere.toString(), params, filter.mode(), normalizedTopicSlug, requestedPage, safePageSize);
         }
 
         Long totalCountObj = jdbc.queryForObject("SELECT COUNT(*) " + fromWhere, params, Long.class);
@@ -127,6 +150,9 @@ public class FeedQueryRepository {
 
         String orderBySql;
         if (hasQuery) {
+            String ftsRankBoost = hasTsQuery
+                    ? "+ 3.0 * ts_rank_cd(" + FTS_DOCUMENT_SQL + ", to_tsquery('simple', :qTsQuery))"
+                    : "";
             String fuzzyBoost = allowFuzzy
                     ? " + 4.0 * word_similarity(:qNorm, az_normalize(p.title))"
                     : "";
@@ -134,19 +160,17 @@ public class FeedQueryRepository {
                     ORDER BY (
                         (CASE WHEN az_normalize(p.title) LIKE :qPattern ESCAPE '\\' THEN 8.0 ELSE 0.0 END)
                         %s
-                        + 3.0 * ts_rank_cd(%s, plainto_tsquery('simple', :qNorm))
+                        %s
                         + (CASE WHEN az_normalize(%s) LIKE :qPattern ESCAPE '\\' THEN 5.0 ELSE 0.0 END)
                         + (CASE WHEN EXISTS (
                             SELECT 1 FROM post_topics pt3 JOIN topics t3 ON t3.id = pt3.topic_id
                             WHERE pt3.post_id = p.id AND (az_normalize(t3.name_az) LIKE :qPattern ESCAPE '\\' OR t3.slug LIKE :qPattern ESCAPE '\\')
                           ) THEN 4.0 ELSE 0.0 END)
-                        + (CASE WHEN az_normalize(COALESCE(p.excerpt, '')) LIKE :qPattern ESCAPE '\\' THEN 2.0 ELSE 0.0 END)
-                        + (CASE WHEN az_normalize(left(COALESCE(p.raw_text, ''), 100000)) LIKE :qPattern ESCAPE '\\' THEN 1.0 ELSE 0.0 END)
                         + (CASE WHEN p.curation_status = 'FEATURED' THEN 0.5 ELSE 0.0 END)
                     ) DESC,
                     COALESCE(p.published_at, p.created_at) DESC,
                     p.id DESC
-                    """.formatted(fuzzyBoost, FTS_DOCUMENT_SQL, EFFECTIVE_AUTHOR_SQL);
+                    """.formatted(fuzzyBoost, ftsRankBoost, EFFECTIVE_AUTHOR_SQL);
         } else {
             orderBySql = """
                     ORDER BY CASE WHEN p.curation_status = 'FEATURED' THEN 0 ELSE 1 END,
@@ -161,12 +185,48 @@ public class FeedQueryRepository {
     }
 
     /**
+     * Converts a raw or normalized search string into a PostgreSQL {@code to_tsquery('simple', ...)}
+     * prefix query ({@code token1:* & token2:*}), stripping non-alphanumeric punctuation.
+     */
+    public static String buildPrefixTsQuery(String rawOrNormalizedQuery) {
+        String normalized = TopicClassifier.azNormalize(rawOrNormalizedQuery);
+        if (normalized.isEmpty()) {
+            return "";
+        }
+        return Arrays.stream(NON_TSQUERY_TOKEN.split(normalized))
+                .filter(token -> !token.isEmpty())
+                .distinct()
+                .limit(MAX_TSQUERY_TOKENS)
+                .map(token -> token + ":*")
+                .collect(Collectors.joining(" & "));
+    }
+
+    /**
      * Default browse feed: two-pass ranking (base score + grouped greedy diversity re-rank) over
-     * all matching public posts, ranking only up to the requested page end. Deterministic within a
-     * day, so pagination is stable across every page.
+     * all matching public posts, cached per {@code (mode, topicSlug, day)}.
      */
     private PageIdResult findRankedPage(String fromWhere, MapSqlParameterSource params,
-                                       int requestedPage, int pageSize) {
+                                        HostingMode mode, String normalizedTopicSlug,
+                                        int requestedPage, int pageSize) {
+        LocalDate day = LocalDate.now(FeedRankingService.FEED_ZONE);
+        String cacheKey = (mode != null ? mode.name() : "ALL") + "|" + normalizedTopicSlug + "|" + day;
+        Cache cache = cacheManager != null ? cacheManager.getCache(CacheConfig.DAILY_RANKED_FEED) : null;
+        List<Long> rankedIds = cache != null
+                ? cache.get(cacheKey, () -> computeDailyRankedIds(fromWhere, params, day))
+                : computeDailyRankedIds(fromWhere, params, day);
+        if (rankedIds == null || rankedIds.isEmpty()) {
+            return new PageIdResult(List.of(), 0L, 1, 1);
+        }
+
+        long total = rankedIds.size();
+        int totalPages = (int) Math.max(1L, (total + pageSize - 1L) / pageSize);
+        int page = Math.max(1, Math.min(requestedPage, totalPages));
+        int from = (int) Math.min(total, (long) (page - 1) * pageSize);
+        int to = (int) Math.min(total, (long) from + pageSize);
+        return new PageIdResult(List.copyOf(rankedIds.subList(from, to)), total, page, totalPages);
+    }
+
+    private List<Long> computeDailyRankedIds(String fromWhere, MapSqlParameterSource params, LocalDate day) {
         List<FeedRankingService.Candidate> pool = jdbc.query(
                 "SELECT p.id AS id, p.blog_id AS blog_id, (p.curation_status = 'FEATURED') AS featured, "
                         + IS_MIRRORED_SQL + " AS mirrored, "
@@ -179,17 +239,10 @@ public class FeedQueryRepository {
                         rs.getBoolean("featured"),
                         rs.getBoolean("mirrored"),
                         rs.getTimestamp("curated_at").toInstant()));
-
-        long total = pool.size();
-        if (total == 0L) {
-            return new PageIdResult(List.of(), 0L, 1, 1);
+        if (pool.isEmpty()) {
+            return List.of();
         }
-        int totalPages = (int) Math.max(1L, (total + pageSize - 1L) / pageSize);
-        int page = Math.max(1, Math.min(requestedPage, totalPages));
-        int from = (int) Math.min(total, (long) (page - 1) * pageSize);
-        int to = (int) Math.min(total, (long) from + pageSize);
-        List<Long> rankedPrefix = rankingService.rank(pool, to);
-        return new PageIdResult(List.copyOf(rankedPrefix.subList(from, to)), total, page, totalPages);
+        return List.copyOf(rankingService.rank(pool, pool.size(), day, Instant.now()));
     }
 
     private String escapeLike(String value) {

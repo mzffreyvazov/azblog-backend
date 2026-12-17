@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('azblog — Azərbaycan bloq kataloqu və arxivi')}"></head>
 <body>
 
-<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+<header th:replace="~{fragments/layout :: header(${activeMode}, ${activeSource}, ${query})}"></header>
 
 <main class="page-main">
     <nav th:if="${!#lists.isEmpty(topics)}" class="topic-bar" aria-label="Mövzu filtrləri">

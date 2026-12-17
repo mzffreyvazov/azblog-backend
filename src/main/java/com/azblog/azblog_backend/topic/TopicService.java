@@ -1,10 +1,15 @@
 package com.azblog.azblog_backend.topic;
 
+import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,6 +25,8 @@ import java.util.stream.Collectors;
 @Service
 public class TopicService {
 
+    private static final int BACKFILL_BATCH_SIZE = 200;
+
     private static final List<CurationStatus> PUBLIC_STATUSES =
             List.of(CurationStatus.PUBLISHED, CurationStatus.FEATURED);
 
@@ -27,15 +34,18 @@ public class TopicService {
     private final PostTopicRepository postTopicRepository;
     private final PostRepository postRepository;
     private final TopicClassifier topicClassifier;
+    private final TransactionTemplate transactionTemplate;
 
     public TopicService(TopicRepository topicRepository,
                         PostTopicRepository postTopicRepository,
                         PostRepository postRepository,
-                        TopicClassifier topicClassifier) {
+                        TopicClassifier topicClassifier,
+                        TransactionTemplate transactionTemplate) {
         this.topicRepository = topicRepository;
         this.postTopicRepository = postTopicRepository;
         this.postRepository = postRepository;
         this.topicClassifier = topicClassifier;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Transactional(readOnly = true)
@@ -44,8 +54,9 @@ public class TopicService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = CacheConfig.PUBLIC_TOPIC_SUMMARIES, key = "'all'")
     public List<TopicSummary> getPublicTopicSummaries() {
-        return toSummaries(topicRepository.findPublicTopicCounts(PUBLIC_STATUSES));
+        return List.copyOf(toSummaries(topicRepository.findPublicTopicCounts(PUBLIC_STATUSES)));
     }
 
     @Transactional(readOnly = true)
@@ -135,6 +146,7 @@ public class TopicService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public Post updateManualTopics(Long postId, List<String> topicSlugs) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
@@ -170,6 +182,7 @@ public class TopicService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public void resetToRuleClassification(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
@@ -181,21 +194,44 @@ public class TopicService {
         classifyAndSave(post, false);
     }
 
-    @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true, condition = "#result > 0")
     public int classifyMissingPosts() {
-        Set<Long> assigned = postTopicRepository.findAllAssignedPostIds();
-        List<Post> posts = postRepository.findAllWithBlog();
         int classified = 0;
-        for (Post post : posts) {
-            if (!assigned.contains(post.getId())) {
-                classifyAndSave(post, false);
-                classified++;
+        long afterId = 0L;
+        while (true) {
+            long cursor = afterId;
+            TopicBatchResult batch = transactionTemplate.execute(status -> classifyMissingBatch(cursor));
+            if (batch == null || batch.fetchedCount() == 0) {
+                break;
             }
+            classified += batch.classifiedCount();
+            if (batch.fetchedCount() < BACKFILL_BATCH_SIZE) {
+                break;
+            }
+            afterId = batch.lastId();
         }
         return classified;
     }
 
+    private TopicBatchResult classifyMissingBatch(long afterId) {
+        List<Long> ids = postRepository.findIdsWithoutTopicsAfter(afterId, PageRequest.of(0, BACKFILL_BATCH_SIZE));
+        if (ids.isEmpty()) {
+            return new TopicBatchResult(0, 0, afterId);
+        }
+        List<Post> posts = postRepository.findAllByIdInWithBlog(ids);
+        int classified = 0;
+        for (Post post : posts) {
+            classifyAndSave(post, false);
+            classified++;
+        }
+        return new TopicBatchResult(ids.size(), classified, ids.get(ids.size() - 1));
+    }
+
+    private record TopicBatchResult(int fetchedCount, int classifiedCount, long lastId) {
+    }
+
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public int reclassifyAllRuleBasedPosts() {
         List<Post> posts = postRepository.findAllWithBlog();
         int updated = 0;

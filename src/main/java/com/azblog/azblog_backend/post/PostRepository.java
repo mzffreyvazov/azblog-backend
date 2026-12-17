@@ -8,16 +8,12 @@ import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
 
     boolean existsByCanonicalUrl(String canonicalUrl);
 
     boolean existsBySlug(String slug);
-
-    @Query("SELECT p.canonicalUrl FROM Post p WHERE p.blog.id = :blogId")
-    Set<String> findCanonicalUrlsByBlogId(@Param("blogId") Long blogId);
 
     @Query("SELECT p FROM Post p JOIN FETCH p.blog b LEFT JOIN FETCH p.authorEntity a WHERE p.blog.id = :blogId ORDER BY COALESCE(p.publishedAt, p.createdAt) DESC")
     List<Post> findByBlogId(@Param("blogId") Long blogId);
@@ -33,53 +29,25 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             SELECT p FROM Post p
             JOIN FETCH p.blog b
-            WHERE p.curationStatus IN :statuses
-            ORDER BY CASE WHEN p.curationStatus = com.azblog.azblog_backend.post.CurationStatus.FEATURED THEN 0 ELSE 1 END,
-                     COALESCE(p.publishedAt, p.createdAt) DESC
-            """)
-    List<Post> findPublicPosts(@Param("statuses") Collection<CurationStatus> statuses);
-
-    @Query(value = """
-            SELECT p.id FROM posts p
-            WHERE p.curation_status IN (:statuses)
-              AND (
-                  p.title ILIKE :pattern
-                  OR COALESCE(p.excerpt, '') ILIKE :pattern
-                  OR COALESCE(p.raw_text, '') ILIKE :pattern
-              )
-            ORDER BY CASE WHEN p.curation_status = 'FEATURED' THEN 0 ELSE 1 END,
-                     COALESCE(p.published_at, p.created_at) DESC
-            """, nativeQuery = true)
-    List<Long> searchPublicPostIds(@Param("statuses") Collection<String> statuses,
-                                   @Param("pattern") String pattern);
-
-    @Query("""
-            SELECT p FROM Post p
-            JOIN FETCH p.blog b
             LEFT JOIN FETCH p.authorEntity a
             WHERE p.id IN :ids
             """)
     List<Post> findAllByIdInWithBlog(@Param("ids") Collection<Long> ids);
 
     @Query("""
-            SELECT p FROM Post p
-            JOIN FETCH p.blog b
-            LEFT JOIN FETCH p.authorEntity a
-            WHERE p.curationStatus = :status
-            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
+            SELECT p.id FROM Post p
+            WHERE p.authorEntity IS NULL AND p.id > :afterId
+            ORDER BY p.id ASC
             """)
-    List<Post> findByCurationStatusWithBlog(@Param("status") CurationStatus status);
+    List<Long> findIdsWithoutAuthorAfter(@Param("afterId") Long afterId, Pageable pageable);
 
     @Query("""
-            SELECT p FROM Post p
-            JOIN FETCH p.blog b
-            LEFT JOIN FETCH p.authorEntity a
-            WHERE p.curationStatus = :status
-              AND LOWER(COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)) = LOWER(:author)
-            ORDER BY p.flaggedForReview DESC, COALESCE(p.publishedAt, p.createdAt) DESC
+            SELECT p.id FROM Post p
+            WHERE p.id > :afterId
+              AND NOT EXISTS (SELECT 1 FROM PostTopic pt WHERE pt.post.id = p.id)
+            ORDER BY p.id ASC
             """)
-    List<Post> findByCurationStatusAndEffectiveAuthorWithBlog(@Param("status") CurationStatus status,
-                                                              @Param("author") String author);
+    List<Long> findIdsWithoutTopicsAfter(@Param("afterId") Long afterId, Pageable pageable);
 
     @Query("""
             SELECT COUNT(p) FROM Post p
@@ -101,24 +69,6 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             ORDER BY COUNT(p) DESC, COALESCE(a.displayName, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
             """)
     List<Object[]> findDistinctAuthorsWithCountsByStatus(@Param("status") CurationStatus status);
-
-    @Query("""
-            SELECT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), COUNT(p)
-            FROM Post p
-            JOIN p.blog b
-            WHERE p.curationStatus IN :statuses
-            GROUP BY COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)
-            ORDER BY COUNT(p) DESC, COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name) ASC
-            """)
-    List<Object[]> findDistinctPublicAuthorsWithCounts(@Param("statuses") Collection<CurationStatus> statuses);
-
-    @Query("""
-            SELECT DISTINCT COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name), b.name
-            FROM Post p
-            JOIN p.blog b
-            WHERE p.curationStatus IN :statuses
-            """)
-    List<Object[]> findPublicAuthorSourcePairs(@Param("statuses") Collection<CurationStatus> statuses);
 
     @Query("""
             SELECT b.id, COUNT(p)

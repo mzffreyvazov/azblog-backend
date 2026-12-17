@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head(${profile.displayName()} + ' — azblog müəllif profili')}"></head>
 <body>
 
-<header th:replace="~{fragments/layout :: header(${blogs}, ${activeMode}, ${activeSource}, ${query})}"></header>
+<header th:replace="~{fragments/layout :: header(${activeMode}, ${activeSource}, ${query})}"></header>
 
 <main class="page-main">
     <a th:href="@{/authors}" class="reader-back">← Müəlliflər və Mənbələr</a>

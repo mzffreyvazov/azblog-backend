@@ -62,21 +62,21 @@
   - [ ] Add a configurable `@Scheduled` job (disabled in tests) to automatically ingest `ACTIVE` blogs.
 
 ### 5. Search Performance vs. `statement_timeout = 5s`
-- **Status:** ⏳ Planned
-- **Where:** `post/FeedQueryRepository.java`, `application-prod.yml`, `db/migration/V5__topics_authors_and_search.sql`
+- **Status:** ✅ Done
+- **Where:** `post/FeedQueryRepository.java`, `application-prod.yml`, `db/migration/V5__topics_authors_and_search.sql`, `db/migration/V9__search_and_link_indexes.sql`
 - **Issue:** `FeedQueryRepository#findPublicFeedPage` `OR`s indexed `tsvector` / title trigram checks with unindexed `LIKE '%q%'` scans over `excerpt` and `left(raw_text, 100000)` (twice: `COUNT(*)` + `SELECT`), forcing full-table scans + TOAST decompression that will hit `statement_timeout = '5s'`. Also, `LOWER(b.slug) = LOWER(:sourceSlug)` defeats B-tree indexes on lowercase `slug` columns.
 - **Action items:**
-  - [ ] Remove `LIKE` on `raw_text` and `excerpt` from `WHERE` and `ORDER BY`; use the existing GIN `idx_posts_fts` index (with sanitized Java-built prefix `to_tsquery` tokens `[a-z0-9]+:*` joined with `&` for Azerbaijani suffixes).
-  - [ ] Keep trigram / `LIKE` matching on indexed `az_normalize(p.title)` and add a Flyway `V9` GIN trigram index on `authors(az_normalize(display_name))` plus a partial index on `post_links` (`WHERE target_post_id IS NULL AND target_blog_id IS NULL`).
-  - [ ] Replace `LOWER(b.slug) = LOWER(:sourceSlug)` (and `t.slug`, `a.slug`) with `b.slug = LOWER(:sourceSlug)`.
+  - [x] Remove `LIKE` on `raw_text` and `excerpt` from `WHERE` and `ORDER BY`; use the existing GIN `idx_posts_fts` index (with sanitized Java-built prefix `to_tsquery` tokens `[a-z0-9]+:*` joined with `&` for Azerbaijani suffixes).
+  - [x] Keep trigram / `LIKE` matching on indexed `az_normalize(p.title)` and add a Flyway `V9` GIN trigram index on `authors(az_normalize(display_name))` plus a partial index on `post_links` (`WHERE target_post_id IS NULL AND target_blog_id IS NULL`).
+  - [x] Replace `LOWER(b.slug) = LOWER(:sourceSlug)` (and `t.slug`, `a.slug`) with `b.slug = LOWER(:sourceSlug)`.
 
 ### 6. Startup Backfill Memory & Boot Safety (`Sprint2BackfillRunner`)
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done (startup backfill fixed; lazy `raw_text` table deferred to Sprint 4)
 - **Where:** `author/Sprint2BackfillRunner.java`, `topic/TopicService.java`
 - **Issue:** On every startup, `Sprint2BackfillRunner#run` opens a single `@Transactional` block and calls `postRepository.findAllWithBlog()` **twice** (once for authors, once in `classifyMissingPosts()`), loading every `Post` and its `raw_text` into Hibernate's persistence context—risking `statement_timeout`, Docker startup-probe failure, or OOM on small dynos.
 - **Action items:**
-  - [ ] Query only rows missing `author_id` or `post_topics` in bounded pages (e.g., 200 per transaction via `TransactionTemplate`).
-  - [ ] Gate startup backfill behind a config flag (`azblog.backfill.on-startup=false` in `prod`) so normal restarts are instant.
+  - [x] Query only rows missing `author_id` or `post_topics` in bounded pages (e.g., 200 per transaction via `TransactionTemplate`).
+  - [x] Gate startup backfill behind a config flag (`azblog.backfill.on-startup=false` in `prod`) so normal restarts are instant.
   - [ ] Longer term: move `raw_text` out of the hot `posts` entity into a separate lazy table (aligning with `post_index` in Sprint 4).
 
 ---
@@ -105,12 +105,12 @@
   - [ ] Wrap each `onPost` invocation in a `try/catch` that logs and counts failed items without aborting the rest of the blog run.
 
 ### 9. Daily Homepage Caching & Removing Unused `blogs` Queries
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `post/FeedQueryRepository.java`, `web/FeedController.java`, `templates/fragments/layout.html`, `topic/TopicService.java`
 - **Issue:** `findRankedPage` loads all public posts on every `GET /` despite daily-deterministic ranking; `topicService.getPublicTopicSummaries()` runs a multi-table `GROUP BY` on every homepage load; and `FeedController` queries `blogRepository.findAllByOrderByNameAsc()` on every route to pass `blogs` into `layout.html :: header`, where `blogs` is never referenced.
 - **Action items:**
-  - [ ] Add `spring-boot-starter-cache` + Caffeine to cache daily ranked IDs `(mode, topicSlug, day)` and `getPublicTopicSummaries()`, evicting on triage/ingest mutations.
-  - [ ] Remove the unused `blogs` parameter from `layout.html :: header` and stop querying `blogRepository` on `/saved`, `/posts/{id}`, `/authors`, and `/authors/{slug}` (only resolve source name on `/` when `source` is present).
+  - [x] Add `spring-boot-starter-cache` + Caffeine to cache daily ranked IDs `(mode, topicSlug, day)` and `getPublicTopicSummaries()`, evicting on triage/ingest mutations.
+  - [x] Remove the unused `blogs` parameter from `layout.html :: header` and stop querying `blogRepository` on `/saved`, `/posts/{id}`, `/authors`, and `/authors/{slug}` (only resolve source name on `/` when `source` is present).
 
 ### 10. Testcontainers Isolation, Slice Tests & GitHub Actions CI
 - **Status:** ⏳ Planned
@@ -157,12 +157,12 @@
   - [ ] Extract `ImageMagicByteValidator` and `WaybackCdxMediaLookup` from `MediaPreservationService`.
 
 ### 15. Prune Unused Dependencies & Dead Repository Queries
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `pom.xml`, `application.yml`, `post/PostRepository.java`
 - **Issue:** Unused `spring-ai-starter-model-google-genai` and `spring-ai-starter-model-ollama` bloat the JAR and require 14 manual auto-configuration exclusions; 5 legacy Sprint 1/2 query methods remain unused in `PostRepository`.
 - **Action items:**
-  - [ ] Remove unused Spring AI starters from `pom.xml` and their 14 exclusions from `application.yml` until Sprint 4 semantic search begins.
-  - [ ] Delete unused legacy query methods in `PostRepository` (`findPublicPosts`, `searchPublicPostIds`, `findDistinctPublicAuthorsWithCounts`, `findPublicAuthorSourcePairs`, and unused unpaginated triage helpers).
+  - [x] Remove unused Spring AI starters from `pom.xml` and their 14 exclusions from `application.yml` until Sprint 4 semantic search begins.
+  - [x] Delete unused legacy query methods in `PostRepository` (`findPublicPosts`, `searchPublicPostIds`, `findDistinctPublicAuthorsWithCounts`, `findPublicAuthorSourcePairs`, and unused unpaginated triage helpers).
 
 ---
 

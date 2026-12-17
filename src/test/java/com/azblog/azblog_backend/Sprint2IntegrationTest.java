@@ -2,6 +2,7 @@ package com.azblog.azblog_backend;
 
 import com.azblog.azblog_backend.author.Author;
 import com.azblog.azblog_backend.author.AuthorRepository;
+import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -149,10 +151,9 @@ class Sprint2IntegrationTest {
 
     @Test
     void archivedReaderRendersTopicChipsAndAuthorProfileLinks() throws Exception {
-        Post archivedPost = postRepository.findByCurationStatusWithBlog(CurationStatus.PUBLISHED).stream()
-                .filter(p -> p.getBlog().getSlug().equals("eli-novruzov"))
-                .findFirst()
-                .orElseThrow();
+        Post archivedPost = postService.getPublicFeedPage(
+                        new FeedFilter(HostingMode.ARCHIVED_MIRROR, "eli-novruzov", null, null, null), 1, 1)
+                .posts().get(0);
 
         mockMvc.perform(get("/posts/" + archivedPost.getId()))
                 .andExpect(status().isOk())
@@ -162,9 +163,9 @@ class Sprint2IntegrationTest {
 
     @Test
     void manualTriageTopicOverridePersistsAndSurvivesRuleReclassification() throws Exception {
-        Post samplePost = postRepository.findByCurationStatusWithBlog(CurationStatus.PUBLISHED).stream()
-                .findFirst()
-                .orElseThrow();
+        Post samplePost = postRepository.findAllByIdInWithBlog(
+                        postRepository.findTriagePostIdsByStatus(CurationStatus.PUBLISHED, PageRequest.of(0, 1)))
+                .get(0);
         List<PostTopic> originalAssignments = postTopicRepository.findByPostIdWithTopic(samplePost.getId());
 
         try {

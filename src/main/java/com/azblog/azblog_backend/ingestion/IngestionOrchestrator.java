@@ -6,6 +6,7 @@ import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.IngestMethod;
 import com.azblog.azblog_backend.blog.SlugGenerator;
+import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.media.MediaPreservationService;
 import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
@@ -15,6 +16,7 @@ import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.topic.TopicService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -70,6 +72,7 @@ public class IngestionOrchestrator {
         this.topicService = topicService;
     }
 
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized List<IngestionResult> ingestAll() {
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<IngestionResult> results = new ArrayList<>(blogs.size());
@@ -79,6 +82,7 @@ public class IngestionOrchestrator {
         return results;
     }
 
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized IngestionResult ingestBlog(Long blogId) {
         return ingestBlog(blogId, properties.getMaxPostsPerRun());
     }
@@ -86,6 +90,7 @@ public class IngestionOrchestrator {
     /**
      * Ingests a single blog with an optional limit override ({@code maxPosts <= 0} fetches all available posts).
      */
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized IngestionResult ingestBlog(Long blogId, int maxPosts) {
         Blog blog = blogRepository.findById(blogId)
                 .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
@@ -95,6 +100,7 @@ public class IngestionOrchestrator {
     /**
      * Re-normalizes author names and re-evaluates noteworthy flags for all existing posts in the database.
      */
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized int refreshExistingMetadata() {
         List<Post> posts = postRepository.findAllWithBlog();
         int updated = 0;

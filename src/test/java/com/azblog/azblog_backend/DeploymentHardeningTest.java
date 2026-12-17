@@ -1,8 +1,11 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.post.CurationStatus;
+import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.security.SecurityProperties;
 import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +50,9 @@ class DeploymentHardeningTest {
 
     @Autowired
     private PostRepository postRepository;
+
+    @Autowired
+    private PostService postService;
 
     @Autowired
     private SecurityProperties securityProperties;
@@ -179,10 +185,9 @@ class DeploymentHardeningTest {
 
     @Test
     void openGraphTwitterAndRobotsMetaTagsRenderProperly() throws Exception {
-        Post archivedPost = postRepository.findByCurationStatusWithBlog(CurationStatus.PUBLISHED).stream()
-                .filter(p -> p.getBlog().getSlug().equals("eli-novruzov"))
-                .findFirst()
-                .orElseThrow();
+        Post archivedPost = postService.getPublicFeedPage(
+                        new FeedFilter(HostingMode.ARCHIVED_MIRROR, "eli-novruzov", null, null, null), 1, 1)
+                .posts().get(0);
 
         HttpClient client = HttpClient.newHttpClient();
 
