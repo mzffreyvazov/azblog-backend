@@ -10,7 +10,7 @@ import com.azblog.azblog_backend.topic.Topic;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -129,31 +129,32 @@ public class PageMetaFactory {
             description = "Tarixi və artıq əlçatan olmayan Azərbaycan bloqlarının yerli rəqəmsal arxivi.";
         }
 
-        UriComponentsBuilder canonical = UriComponentsBuilder.fromUriString(origin + "/");
+        StringBuilder canonical = new StringBuilder(origin).append('/');
+        boolean hasQueryParam = false;
         if (activeMode != null && !activeMode.isBlank() && !"all".equals(activeMode)) {
-            canonical.queryParam("mode", activeMode);
+            hasQueryParam = appendQueryParam(canonical, hasQueryParam, "mode", activeMode);
         }
         if (activeSource != null && !activeSource.isBlank()) {
-            canonical.queryParam("source", activeSource);
+            hasQueryParam = appendQueryParam(canonical, hasQueryParam, "source", activeSource);
         }
         if (activeTopic != null && !activeTopic.isBlank()) {
-            canonical.queryParam("topic", activeTopic);
+            hasQueryParam = appendQueryParam(canonical, hasQueryParam, "topic", activeTopic);
         }
         if (activeAuthor != null && !activeAuthor.isBlank()) {
-            canonical.queryParam("author", activeAuthor);
+            hasQueryParam = appendQueryParam(canonical, hasQueryParam, "author", activeAuthor);
         }
         if (hasQuery) {
-            canonical.queryParam("q", cleanQuery);
+            hasQueryParam = appendQueryParam(canonical, hasQueryParam, "q", cleanQuery);
         }
         if (page > 1) {
-            canonical.queryParam("page", page);
+            appendQueryParam(canonical, hasQueryParam, "page", String.valueOf(page));
         }
 
         String defaultImg = defaultImageUrl(origin);
         return new PageMeta(
                 title,
                 cleanDescription(description, DEFAULT_FEED_DESCRIPTION, MAX_DESCRIPTION_CHARS),
-                canonical.encode(StandardCharsets.UTF_8).toUriString(),
+                canonical.toString(),
                 "website",
                 defaultImg,
                 "azblog — Azərbaycan bloq kataloqu və arxivi",
@@ -284,6 +285,14 @@ public class PageMetaFactory {
     private String defaultImageUrl(String origin) {
         String banner = placeholderBannerService.bannerForPost(1L);
         return toAbsoluteUrl(origin, banner);
+    }
+
+    private boolean appendQueryParam(StringBuilder sb, boolean hasQueryParam, String name, String value) {
+        sb.append(hasQueryParam ? '&' : '?')
+                .append(UriUtils.encodeQueryParam(name, StandardCharsets.UTF_8))
+                .append('=')
+                .append(UriUtils.encodeQueryParam(value, StandardCharsets.UTF_8));
+        return true;
     }
 
     private String collapseWhitespace(String raw) {

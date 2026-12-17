@@ -1,11 +1,14 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.author.Author;
 import com.azblog.azblog_backend.blog.SlugGenerator;
 import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import org.junit.jupiter.api.Test;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -62,5 +65,42 @@ class SlugGeneratorAndUrlNormalizerTest {
         assertThat(UrlNormalizer.normalizeForBlog(encoded, "https://rasional.org/")).isEqualTo(encoded);
         assertThat(UrlNormalizer.dedupKey(encoded)).isEqualTo(UrlNormalizer.dedupKey(lowerEncoded));
         assertThat(UrlNormalizer.dedupKey(encoded)).isEqualTo(UrlNormalizer.dedupKey(decoded));
+    }
+
+    @Test
+    void urlNormalizerAndAuthorExternalLinksRejectUnsafeSchemes() {
+        String[] unsafe = {
+                "javascript:alert(1)",
+                "JAVASCRIPT:alert(document.cookie)",
+                "data:text/html,<script>alert(1)</script>",
+                "vbscript:msgbox(1)",
+                "ftp://example.com/file",
+                "file:///etc/passwd",
+                "//evil.example/phish",
+                "https://example.com/a\r\nSet-Cookie: x=1",
+                "not-a-url"
+        };
+
+        for (String url : unsafe) {
+            assertThat(UrlNormalizer.isHttpUrl(url)).as("isHttpUrl(%s)", url).isFalse();
+            assertThat(UrlNormalizer.normalize(url)).as("normalize(%s)", url).isNull();
+            assertThat(UrlNormalizer.toSafeAsciiHttpUrl(url)).as("toSafeAsciiHttpUrl(%s)", url).isNull();
+        }
+
+        assertThat(UrlNormalizer.toSafeAsciiHttpUrl("https://rasional.org/columns/niyə-təhqir/"))
+                .isEqualTo("https://rasional.org/columns/niy%C9%99-t%C9%99hqir/");
+        assertThat(UrlNormalizer.toSafeAsciiHttpUrl("https://rasional.org/columns/niy%C9%99/"))
+                .isEqualTo("https://rasional.org/columns/niy%C9%99/");
+
+        Author author = new Author();
+        Map<String, String> rawLinks = new LinkedHashMap<>();
+        rawLinks.put("facebook", "https://www.facebook.com/example");
+        rawLinks.put("xss", "javascript:alert(1)");
+        rawLinks.put("data", "data:text/html,hi");
+        author.setExternalLinks(rawLinks);
+
+        assertThat(author.getPublicExternalLinks())
+                .containsOnlyKeys("facebook")
+                .containsEntry("facebook", "https://www.facebook.com/example");
     }
 }

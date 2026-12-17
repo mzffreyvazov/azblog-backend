@@ -23,6 +23,7 @@
 	header @static Cache-Control "public, max-age=604800"
 
 	reverse_proxy app:8888 {
+		header_up X-Forwarded-For {remote_host}
 		health_uri /actuator/health
 		health_interval 30s
 		health_timeout 5s

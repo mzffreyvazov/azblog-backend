@@ -108,4 +108,74 @@ class RateLimitFilterTest {
         assertThat(cssRes.getStatus()).isEqualTo(200);
         assertThat(cssRes.getHeader("X-RateLimit-Limit")).isNull();
     }
+
+    @Test
+    void authorizationHeaderUsesStrictLoginBucketAcrossRoutes() throws Exception {
+        RateLimitProperties props = new RateLimitProperties();
+        props.setLoginPerMinute(2);
+        props.setPublicPerMinute(150);
+
+        RateLimitFilter filter = new RateLimitFilter(props, Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000L), ZoneOffset.UTC));
+        FilterChain chain = mock(FilterChain.class);
+
+        for (int i = 0; i < 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/admin/triage");
+            req.addHeader("Authorization", "Basic YWRtaW46d3Jvbmc=");
+            req.setRemoteAddr("198.51.100.77");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, chain);
+            assertThat(res.getStatus()).isEqualTo(200);
+            assertThat(res.getHeader("X-RateLimit-Limit")).isEqualTo("2");
+        }
+
+        // 3rd Basic auth probe (even on a non-admin path) is throttled in the same login bucket
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("GET", "/css/editorial.css");
+        blockedReq.addHeader("Authorization", "Basic YWRtaW46d3Jvbmc=");
+        blockedReq.setRemoteAddr("198.51.100.77");
+        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
+        filter.doFilter(blockedReq, blockedRes, chain);
+        assertThat(blockedRes.getStatus()).isEqualTo(429);
+        assertThat(blockedRes.getHeader("Retry-After")).isNotBlank();
+    }
+
+    @Test
+    void caffeineCacheBoundsEntriesWithoutWipingAllBucketsAndExpiresIdleKeys() throws Exception {
+        RateLimitProperties props = new RateLimitProperties();
+        props.setLoginPerMinute(1);
+        props.setMaxTrackedKeys(3);
+
+        AtomicLong nowMillis = new AtomicLong(1_700_000_000_000L);
+        Clock mutableClock = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return Instant.ofEpochMilli(nowMillis.get());
+            }
+        };
+
+        RateLimitFilter filter = new RateLimitFilter(props, mutableClock);
+        FilterChain chain = mock(FilterChain.class);
+
+        for (int i = 1; i <= 5; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/admin/login");
+            req.setRemoteAddr("203.0.113." + i);
+            filter.doFilter(req, new MockHttpServletResponse(), chain);
+        }
+
+        // Bounded at maxTrackedKeys (3), never wiped to 0
+        assertThat(filter.estimatedBucketCount()).isBetween(1L, 3L);
+
+        // After 5+ minutes of inactivity, idle keys expire cleanly
+        nowMillis.addAndGet(301_000L);
+        assertThat(filter.estimatedBucketCount()).isZero();
+    }
 }

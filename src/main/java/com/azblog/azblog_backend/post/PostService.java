@@ -5,6 +5,7 @@ import com.azblog.azblog_backend.author.AuthorRepository;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import com.azblog.azblog_backend.link.PostLinkRepository;
 import com.azblog.azblog_backend.link.PostLinkService;
 import com.azblog.azblog_backend.topic.Topic;
@@ -251,12 +252,17 @@ public class PostService {
                 DEFAULT_PAGE_SIZE
         );
 
+        String safeAvatarUrl = (UrlNormalizer.isHttpUrl(author.getAvatarUrl())
+                || UrlNormalizer.isSafeLocalPath(author.getAvatarUrl()))
+                ? author.getAvatarUrl().trim()
+                : null;
+
         return Optional.of(new AuthorProfileView(
                 author.getId(),
                 author.getDisplayName(),
                 author.getSlug(),
                 author.getBio(),
-                author.getAvatarUrl(),
+                safeAvatarUrl,
                 author.getPublicExternalLinks(),
                 List.copyOf(sources),
                 topics,

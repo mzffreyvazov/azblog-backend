@@ -80,6 +80,23 @@
         });
     }
 
+    function isSafeHttpUrl(url) {
+        if (typeof url !== 'string') return false;
+        return /^https?:\/\//i.test(url.trim());
+    }
+
+    function isSafeLocalPath(url) {
+        if (typeof url !== 'string') return false;
+        return /^\/(?!\/)/.test(url.trim());
+    }
+
+    function safeImageUrl(url) {
+        if (isSafeHttpUrl(url) || isSafeLocalPath(url)) {
+            return url.trim();
+        }
+        return '';
+    }
+
     function escapeHtml(str) {
         return String(str == null ? '' : str)
             .replace(/&/g, '&amp;')
@@ -101,19 +118,23 @@
         article.className = 'post-card';
         article.setAttribute('data-saved-card-id', String(post.id));
 
-        const href = isExternal ? post.canonicalUrl : post.readerUrl;
-        const targetAttrs = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+        const href = isExternal
+            ? (isSafeHttpUrl(post.canonicalUrl) ? post.canonicalUrl.trim() : '#')
+            : (isSafeLocalPath(post.readerUrl) ? post.readerUrl.trim() : '#');
+        const targetAttrs = isExternal && href !== '#' ? ' target="_blank" rel="noopener noreferrer"' : '';
 
+        const safeCoverUrl = safeImageUrl(post.coverImageUrl);
+        const safePlaceholderUrl = safeImageUrl(post.placeholderUrl);
         let imgHtml = '';
-        const hasFallback = Boolean(post.coverImageUrl || post.placeholderUrl);
-        if (post.coverImageUrl) {
-            imgHtml = '<img src="' + escapeHtml(post.coverImageUrl) + '"' +
+        const hasFallback = Boolean(safeCoverUrl || safePlaceholderUrl);
+        if (safeCoverUrl) {
+            imgHtml = '<img src="' + escapeHtml(safeCoverUrl) + '"' +
                 ' alt="' + escapeHtml(post.title) + '"' +
                 ' loading="lazy" decoding="async"' +
-                ' data-fallback="' + escapeHtml(post.placeholderUrl || '') + '"' +
+                ' data-fallback="' + escapeHtml(safePlaceholderUrl) + '"' +
                 ' onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = \'\'; this.src = f; } else { this.onerror = null; this.style.display = \'none\'; this.nextElementSibling.style.display = \'flex\'; }">';
-        } else if (post.placeholderUrl) {
-            imgHtml = '<img src="' + escapeHtml(post.placeholderUrl) + '"' +
+        } else if (safePlaceholderUrl) {
+            imgHtml = '<img src="' + escapeHtml(safePlaceholderUrl) + '"' +
                 ' alt="' + escapeHtml(post.title) + '"' +
                 ' loading="lazy" decoding="async"' +
                 ' onerror="this.onerror = null; this.style.display = \'none\'; this.nextElementSibling.style.display = \'flex\';">';

@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.author;
 
+import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -119,7 +120,7 @@ public class Author {
         Map<String, String> safe = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : externalLinks.entrySet()) {
             if (entry.getKey() != null && !entry.getKey().isBlank()
-                    && entry.getValue() != null && !entry.getValue().isBlank()) {
+                    && UrlNormalizer.isHttpUrl(entry.getValue())) {
                 safe.put(entry.getKey().trim(), entry.getValue().trim());
             }
         }

@@ -326,6 +326,9 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 continue;
             }
             String canonicalUrl = UrlNormalizer.normalizeForBlog(original, blog.getBaseUrl());
+            if (canonicalUrl == null) {
+                continue;
+            }
             String dedupKey = UrlNormalizer.dedupKey(canonicalUrl);
             if (existingCanonicalUrls.contains(canonicalUrl) || existingDedupKeys.contains(dedupKey)) {
                 continue;

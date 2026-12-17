@@ -147,7 +147,7 @@ public class WordPressApiIngestionStrategy implements IngestionStrategy {
             return null;
         }
         String canonicalUrl = UrlNormalizer.normalize(rawLink);
-        if (existingCanonicalUrls.contains(canonicalUrl) || !seenInRun.add(canonicalUrl)) {
+        if (canonicalUrl == null || existingCanonicalUrls.contains(canonicalUrl) || !seenInRun.add(canonicalUrl)) {
             return null;
         }
 

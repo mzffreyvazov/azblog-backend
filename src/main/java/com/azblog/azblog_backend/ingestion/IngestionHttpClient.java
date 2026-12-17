@@ -1,10 +1,14 @@
 package com.azblog.azblog_backend.ingestion;
 
+import com.azblog.azblog_backend.security.OutboundUrlGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -12,47 +16,65 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * HTTP client wrapper enforcing redirects, standard User-Agent, UTF-8 decoding, and polite retry.
+ * HTTP client wrapper enforcing per-hop SSRF validation, bounded stream reads,
+ * standard User-Agent, UTF-8 decoding, and polite retry.
  */
 @Component
 public class IngestionHttpClient {
 
+    public static final int MAX_REDIRECTS = 5;
+    public static final long MAX_TEXT_BYTES = 5L * 1024L * 1024L;
+
     private static final Logger log = LoggerFactory.getLogger(IngestionHttpClient.class);
     private static final Pattern CHARSET_PATTERN = Pattern.compile("charset=([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
+    private static final int STREAM_BUFFER_SIZE = 8192;
+
+    @FunctionalInterface
+    interface UriValidator {
+        void validate(URI uri) throws IOException;
+    }
 
     private final HttpClient httpClient;
     private final IngestionProperties properties;
+    private final UriValidator uriValidator;
 
+    @Autowired
     public IngestionHttpClient(IngestionProperties properties) {
+        this(properties,
+                HttpClient.newBuilder()
+                        .followRedirects(HttpClient.Redirect.NEVER)
+                        .connectTimeout(Duration.ofSeconds(20))
+                        .build(),
+                OutboundUrlGuard::validateUri);
+    }
+
+    IngestionHttpClient(IngestionProperties properties, HttpClient httpClient, UriValidator uriValidator) {
         this.properties = properties;
-        this.httpClient = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(20))
-                .build();
+        this.httpClient = httpClient;
+        this.uriValidator = uriValidator;
     }
 
     public String fetchUtf8(String url) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(createSafeUri(url))
-                .timeout(Duration.ofSeconds(properties.getHttpTimeoutSeconds()))
-                .header("User-Agent", properties.getUserAgent())
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7")
-                .header("Accept-Language", "az,en-US;q=0.8,en;q=0.7")
-                .GET()
-                .build();
+        return fetchUtf8(url, MAX_TEXT_BYTES);
+    }
 
-        HttpResponse<byte[]> response = sendWithRetry(request, url);
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("HTTP " + response.statusCode() + " fetching " + url);
-        }
-
-        byte[] body = response.body();
-        Charset charset = detectCharset(response.headers().firstValue("Content-Type")).orElse(StandardCharsets.UTF_8);
-        return decodeBytes(body, charset);
+    String fetchUtf8(String url, long maxBytes) throws IOException, InterruptedException {
+        DownloadedBytes downloaded = executeWithRedirects(
+                url,
+                maxBytes,
+                properties.getHttpTimeoutSeconds(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
+                false
+        );
+        Charset charset = detectCharset(Optional.ofNullable(downloaded.contentType())).orElse(StandardCharsets.UTF_8);
+        return decodeBytes(downloaded.bytes(), charset);
     }
 
     public DownloadedBytes fetchBytes(String url, long maxBytes) throws IOException, InterruptedException {
@@ -60,40 +82,128 @@ public class IngestionHttpClient {
     }
 
     public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(createSafeUri(url))
-                .timeout(Duration.ofSeconds(Math.max(1, timeoutSeconds)))
-                .header("User-Agent", properties.getUserAgent())
-                .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                .header("Accept-Language", "az,en-US;q=0.8,en;q=0.7")
-                .GET()
-                .build();
-
-        HttpResponse<byte[]> response = sendWithRetry(request, url);
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("HTTP " + response.statusCode() + " fetching " + url);
-        }
-
-        String contentType = response.headers().firstValue("Content-Type").orElse("").trim();
-        String lowerCt = contentType.toLowerCase(java.util.Locale.ROOT);
-        if (lowerCt.startsWith("text/html")
-                || lowerCt.startsWith("text/plain")
-                || lowerCt.startsWith("application/xml")
-                || lowerCt.startsWith("application/xhtml+xml")
-                || lowerCt.startsWith("application/json")) {
-            throw new IOException("Non-image Content-Type '" + contentType + "' from " + url);
-        }
-
-        byte[] body = response.body();
-        if (body == null || body.length == 0) {
+        DownloadedBytes downloaded = executeWithRedirects(
+                url,
+                maxBytes,
+                timeoutSeconds,
+                "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                true
+        );
+        if (downloaded.bytes().length == 0) {
             throw new IOException("Empty response body from " + url);
         }
-        if (body.length > maxBytes) {
-            throw new IOException("Media exceeds max size (" + body.length + " > " + maxBytes + ") from " + url);
+        return downloaded;
+    }
+
+    private DownloadedBytes executeWithRedirects(String url,
+                                                   long maxBytes,
+                                                   int timeoutSeconds,
+                                                   String acceptHeader,
+                                                   boolean rejectTextContentType) throws IOException, InterruptedException {
+        if (maxBytes <= 0) {
+            throw new IOException("Invalid maxBytes limit: " + maxBytes);
         }
-        return new DownloadedBytes(body, contentType);
+        URI currentUri = createSafeUri(url);
+        int boundedTimeout = Math.max(1, timeoutSeconds);
+
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            uriValidator.validate(currentUri);
+
+            HttpRequest request = HttpRequest.newBuilder(currentUri)
+                    .timeout(Duration.ofSeconds(boundedTimeout))
+                    .header("User-Agent", properties.getUserAgent())
+                    .header("Accept", acceptHeader)
+                    .header("Accept-Language", "az,en-US;q=0.8,en;q=0.7")
+                    .GET()
+                    .build();
+
+            HttpResponse<InputStream> response = sendHopWithRetry(request, currentUri.toString());
+            int status = response.statusCode();
+
+            if (isRedirect(status)) {
+                closeQuietly(response.body());
+                if (hop == MAX_REDIRECTS) {
+                    throw new IOException("Too many redirects (>" + MAX_REDIRECTS + ") fetching " + url);
+                }
+                String location = response.headers().firstValue("Location").orElse(null);
+                if (location == null || location.isBlank()) {
+                    throw new IOException("Redirect HTTP " + status + " missing Location header for " + currentUri);
+                }
+                currentUri = resolveRedirect(currentUri, location);
+                continue;
+            }
+
+            if (status < 200 || status >= 300) {
+                closeQuietly(response.body());
+                throw new IOException("HTTP " + status + " fetching " + currentUri);
+            }
+
+            String contentType = response.headers().firstValue("Content-Type").orElse("").trim();
+            if (rejectTextContentType) {
+                String lowerCt = contentType.toLowerCase(Locale.ROOT);
+                if (lowerCt.startsWith("text/html")
+                        || lowerCt.startsWith("text/plain")
+                        || lowerCt.startsWith("application/xml")
+                        || lowerCt.startsWith("application/xhtml+xml")
+                        || lowerCt.startsWith("application/json")) {
+                    closeQuietly(response.body());
+                    throw new IOException("Non-image Content-Type '" + contentType + "' from " + currentUri);
+                }
+            }
+
+            OptionalLong contentLength = response.headers().firstValueAsLong("Content-Length");
+            if (contentLength.isPresent() && contentLength.getAsLong() > maxBytes) {
+                closeQuietly(response.body());
+                throw new IOException("Response exceeds max size (" + contentLength.getAsLong() + " > " + maxBytes + ") from " + currentUri);
+            }
+
+            try (InputStream bodyStream = response.body()) {
+                byte[] bytes = readBounded(bodyStream, maxBytes, currentUri.toString());
+                return new DownloadedBytes(bytes, contentType);
+            }
+        }
+        throw new IOException("Too many redirects (>" + MAX_REDIRECTS + ") fetching " + url);
+    }
+
+    static byte[] readBounded(InputStream in, long maxBytes, String url) throws IOException {
+        if (in == null) {
+            return new byte[0];
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[STREAM_BUFFER_SIZE];
+        long total = 0L;
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new IOException("Response exceeds max size (>" + maxBytes + " bytes) from " + url);
+            }
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    private URI resolveRedirect(URI currentUri, String location) throws IOException {
+        String trimmed = location.trim().replace(" ", "%20");
+        try {
+            URI resolved = currentUri.resolve(trimmed);
+            if (!resolved.isAbsolute()) {
+                throw new IOException("Relative redirect could not resolve to absolute URI: " + location);
+            }
+            return resolved;
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid redirect Location '" + location + "' from " + currentUri, e);
+        }
     }
 
     private URI createSafeUri(String url) throws IOException {
+        if (url == null || url.isBlank()) {
+            throw new IOException("Invalid URI: " + url);
+        }
         try {
             return URI.create(url.trim().replace(" ", "%20"));
         } catch (IllegalArgumentException e) {
@@ -104,13 +214,14 @@ public class IngestionHttpClient {
     public record DownloadedBytes(byte[] bytes, String contentType) {
     }
 
-    private HttpResponse<byte[]> sendWithRetry(HttpRequest request, String url) throws IOException, InterruptedException {
+    private HttpResponse<InputStream> sendHopWithRetry(HttpRequest request, String url) throws IOException, InterruptedException {
         IOException lastException = null;
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 int status = response.statusCode();
                 if ((status == 429 || status == 503 || status == 504) && attempt < 2) {
+                    closeQuietly(response.body());
                     log.warn("Received HTTP {} for {}, retrying after brief pause", status, url);
                     Thread.sleep(2000L);
                     continue;
@@ -127,8 +238,17 @@ public class IngestionHttpClient {
         throw lastException != null ? lastException : new IOException("Failed to fetch " + url);
     }
 
+    private static void closeQuietly(InputStream in) {
+        if (in != null) {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
     private Optional<Charset> detectCharset(Optional<String> contentType) {
-        if (contentType.isEmpty()) {
+        if (contentType.isEmpty() || contentType.get().isBlank()) {
             return Optional.empty();
         }
         Matcher matcher = CHARSET_PATTERN.matcher(contentType.get());

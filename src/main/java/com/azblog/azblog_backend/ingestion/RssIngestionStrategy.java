@@ -83,7 +83,7 @@ public class RssIngestionStrategy implements IngestionStrategy {
                 continue;
             }
             String canonicalUrl = UrlNormalizer.normalize(rawLink);
-            if (existingCanonicalUrls.contains(canonicalUrl) || !seenInRun.add(canonicalUrl)) {
+            if (canonicalUrl == null || existingCanonicalUrls.contains(canonicalUrl) || !seenInRun.add(canonicalUrl)) {
                 continue;
             }
 

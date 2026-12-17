@@ -27,6 +27,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -208,5 +211,20 @@ class SearchCacheAndHeaderTest {
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(containsString("id=\"site-header\"")));
+    }
+
+    @Test
+    void curlyBraceSearchQueriesAndBookmarksSchemeGuardWorkSafely() throws Exception {
+        mockMvc.perform(get("/").param("q", "{foo}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("%7Bfoo%7D")));
+
+        mockMvc.perform(get("/").param("q", "a { b } c"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("site-header")));
+
+        String bookmarksJs = Files.readString(
+                Path.of("src/main/resources/static/js/bookmarks.js"), StandardCharsets.UTF_8);
+        assertThat(bookmarksJs).contains("/^https?:\\/\\//i");
     }
 }

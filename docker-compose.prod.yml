@@ -34,6 +34,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: 8888
+      # Caddy sits on Docker's RFC1918 bridge network; Tomcat's RemoteIpValve (native) trusts only RFC1918 proxies.
+      # Heroku keeps `framework` in application.yml because Heroku router IPs are not RFC1918 subnets.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-azblog}
       DB_USER: ${POSTGRES_USER:-azblog}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}

@@ -153,6 +153,9 @@ public class WordPressComApiIngestionStrategy implements IngestionStrategy {
             return null;
         }
         String canonicalUrl = UrlNormalizer.normalizeForBlog(rawLink, blog.getBaseUrl());
+        if (canonicalUrl == null) {
+            return null;
+        }
         String dedupKey = UrlNormalizer.dedupKey(canonicalUrl);
         if (existingDedupKeys.contains(dedupKey) || !seenInRun.add(dedupKey)) {
             return null;

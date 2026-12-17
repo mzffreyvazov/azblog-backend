@@ -5,6 +5,7 @@ import com.azblog.azblog_backend.author.AuthorResolutionService;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.HostingMode;
+import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
@@ -221,11 +222,11 @@ public class FeedController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
         }
         if (post.getEffectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
-            String canonicalUrl = post.getCanonicalUrl();
-            if (canonicalUrl == null || (!canonicalUrl.startsWith("http://") && !canonicalUrl.startsWith("https://"))) {
+            String safeRedirectUrl = UrlNormalizer.toSafeAsciiHttpUrl(post.getCanonicalUrl());
+            if (safeRedirectUrl == null) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
             }
-            return "redirect:" + canonicalUrl;
+            return "redirect:" + safeRedirectUrl;
         }
 
         boolean effectiveFromTriage = isAdmin && fromTriage;

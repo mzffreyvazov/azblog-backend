@@ -177,6 +177,12 @@ public class IngestionOrchestrator {
             AtomicInteger skipped = new AtomicInteger();
 
             Consumer<RawPost> onPost = raw -> {
+                if (!UrlNormalizer.isHttpUrl(raw.canonicalUrl())) {
+                    log.warn("Skipping post with invalid or non-HTTP(S) canonicalUrl '{}' from '{}'",
+                            raw.canonicalUrl(), blog.getName());
+                    skipped.incrementAndGet();
+                    return;
+                }
                 String dedupKey = UrlNormalizer.dedupKey(raw.canonicalUrl());
                 String titleDateKey = UrlNormalizer.titleDateKey(raw.title(), raw.publishedAt());
                 if (existingDedupKeys.contains(dedupKey)
@@ -225,7 +231,7 @@ public class IngestionOrchestrator {
         post.setTitle(raw.title());
         post.setSlug(generateUniqueSlug(raw.title()));
         post.setCanonicalUrl(raw.canonicalUrl());
-        post.setWaybackUrl(raw.waybackUrl());
+        post.setWaybackUrl(UrlNormalizer.isHttpUrl(raw.waybackUrl()) ? raw.waybackUrl().trim() : null);
         Author resolvedAuthor = authorResolutionService.resolveForPost(raw.author(), blog);
         post.setAuthorEntity(resolvedAuthor);
         if (resolvedAuthor != null) {
@@ -235,7 +241,10 @@ public class IngestionOrchestrator {
         } else {
             post.setAuthor(null);
         }
-        post.setCoverImageUrl(raw.coverImageUrl());
+        String coverImage = raw.coverImageUrl();
+        post.setCoverImageUrl((UrlNormalizer.isHttpUrl(coverImage) || UrlNormalizer.isSafeLocalPath(coverImage))
+                ? coverImage.trim()
+                : null);
         post.setPublishedAt(raw.publishedAt());
         post.setExcerpt(raw.excerpt());
         post.setRawText(raw.rawText());

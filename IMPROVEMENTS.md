@@ -23,34 +23,34 @@
 ## P0 — Security & Production Stability
 
 ### 1. Outbound SSRF Guard & Bounded Stream Reads in `IngestionHttpClient`
-- **Status:** ⏳ Planned
-- **Where:** `ingestion/IngestionHttpClient.java` (`fetchBytes`, `fetchUtf8`), `media/MediaPreservationService.java`, `link/ExternalLinkCheckService.java`
+- **Status:** ✅ Done
+- **Where:** `security/OutboundUrlGuard.java`, `ingestion/IngestionHttpClient.java` (`fetchBytes`, `fetchUtf8`), `media/MediaPreservationService.java`, `link/ExternalLinkCheckService.java`
 - **Issue:** `IngestionHttpClient` uses `Redirect.NORMAL` with no SSRF protection, allowing scraped/hijacked blogs to point images or redirects at internal services (`127.0.0.1`, Docker `postgres:5432`, cloud metadata `169.254.169.254`). Furthermore, `fetchBytes` buffers the entire payload via `BodyHandlers.ofByteArray()` *before* checking `maxBytes`, and `fetchUtf8` has no size cap—risking JVM OOM crashes (`-XX:+ExitOnOutOfMemoryError`).
 - **Action items:**
-  - [ ] Extract a shared `OutboundUrlGuard` (blocking IPv4 loopback/private/link-local/CGNAT `100.64.0.0/10` + IPv6 ULA `fc00::/7` & mapped addresses) used by both `IngestionHttpClient` and `ExternalLinkCheckService`.
-  - [ ] Switch `IngestionHttpClient` to `Redirect.NEVER` with manual per-hop SSRF validation (max 5 hops).
-  - [ ] Read responses via `BodyHandlers.ofInputStream()` with a bounded byte reader enforcing hard caps on both `fetchBytes` and `fetchUtf8`.
+  - [x] Extract a shared `OutboundUrlGuard` (blocking IPv4 loopback/private/link-local/CGNAT `100.64.0.0/10` + IPv6 ULA `fc00::/7` & mapped addresses) used by both `IngestionHttpClient` and `ExternalLinkCheckService`.
+  - [x] Switch `IngestionHttpClient` to `Redirect.NEVER` with manual per-hop SSRF validation (max 5 hops).
+  - [x] Read responses via `BodyHandlers.ofInputStream()` with a bounded byte reader enforcing hard caps on both `fetchBytes` and `fetchUtf8`.
 
 ### 2. Rate-Limit Hardening & Proxy Header Trust
-- **Status:** ⏳ Planned
-- **Where:** `application.yml`, `deploy/Caddyfile`, `security/RateLimitFilter.java`, `security/SecurityConfig.java`
+- **Status:** ✅ Done
+- **Where:** `application.yml`, `docker-compose.prod.yml`, `deploy/Caddyfile`, `security/RateLimitFilter.java`, `security/SecurityConfig.java`
 - **Issue:**
   1. `server.forward-headers-strategy: framework` unconditionally trusts `X-Forwarded-For` / `X-Forwarded-Host`, enabling IP spoofing against `RateLimitFilter` (and host-header poisoning if `AZBLOG_PUBLIC_BASE_URL` is unset).
   2. `SecurityConfig` enables `.httpBasic(...)`, but `RateLimitFilter#classify` only throttles `POST /admin/login` at `5/min`—allowing `Authorization: Basic` brute-force against `/admin/**` at `150/min`.
   3. `RateLimitFilter#evictIfOversized` calls `buckets.clear()` when `maxKeys` is exceeded, allowing an attacker to wipe all active buckets and reset their own rate limit.
 - **Action items:**
-  - [ ] Route any request carrying an `Authorization` header (or unauthenticated `/admin/**` requests) into the `login` bucket—or remove `.httpBasic(...)` if unused.
-  - [ ] Replace `ConcurrentHashMap` + `buckets.clear()` with a bounded **Caffeine** cache (`maximumSize(10_000)`, `expireAfterAccess(5 min)`).
-  - [ ] Switch Docker/Caddy deployments to `server.forward-headers-strategy: native` + configured `server.tomcat.remoteip.internal-proxies`, and set `header_up X-Forwarded-For {remote_host}` in `deploy/Caddyfile`. *(Verify Heroku router IP behavior before changing the Heroku profile.)*
+  - [x] Route any request carrying an `Authorization` header (or unauthenticated `/admin/**` requests) into the `login` bucket—or remove `.httpBasic(...)` if unused.
+  - [x] Replace `ConcurrentHashMap` + `buckets.clear()` with a bounded **Caffeine** cache (`maximumSize(10_000)`, `expireAfterAccess(5 min)`).
+  - [x] Switch Docker/Caddy deployments to `server.forward-headers-strategy: native` + configured `server.tomcat.remoteip.internal-proxies`, and set `header_up X-Forwarded-For {remote_host}` in `deploy/Caddyfile`. *(Verify Heroku router IP behavior before changing the Heroku profile.)*
 
 ### 3. Strict `http`/`https` URL Scheme Validation (Prevent Stored XSS)
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `ingestion/UrlNormalizer.java`, `author/Author.java`, `author/AuthorSeeder.java`, `static/js/bookmarks.js`
 - **Issue:** `UrlNormalizer#normalize` returns `rawUrl.trim()` untouched when `uri.getHost() == null` (e.g., `javascript:alert(1)` or `data:text/html,...`). Unvalidated `canonicalUrl`, `waybackUrl`, `externalLinks`, and `avatarUrl` values are rendered into `href` attributes across Thymeleaf templates and `bookmarks.js`.
 - **Action items:**
-  - [ ] Add `UrlNormalizer.isHttpUrl(...)` and reject non-`http(s)` URLs in `UrlNormalizer` / `RawPost` ingestion.
-  - [ ] Validate `externalLinks` and `avatarUrl` in `AuthorSeeder` and `Author#getPublicExternalLinks()`.
-  - [ ] Add a `https?://` scheme guard before rendering `href` in `static/js/bookmarks.js`.
+  - [x] Add `UrlNormalizer.isHttpUrl(...)` and reject non-`http(s)` URLs in `UrlNormalizer` / `RawPost` ingestion.
+  - [x] Validate `externalLinks` and `avatarUrl` in `AuthorSeeder` and `Author#getPublicExternalLinks()`.
+  - [x] Add a `https?://` scheme guard before rendering `href` in `static/js/bookmarks.js`.
 
 ### 4. Async Background Job Runner & Scheduled Ingestion
 - **Status:** ⏳ Planned

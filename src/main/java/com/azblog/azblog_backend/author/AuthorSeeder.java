@@ -1,6 +1,7 @@
 package com.azblog.azblog_backend.author;
 
 import com.azblog.azblog_backend.blog.SlugGenerator;
+import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -93,7 +94,11 @@ public class AuthorSeeder implements ApplicationRunner {
         }
         String avatarUrl = getString(map, "avatar_url", "avatarUrl");
         if (avatarUrl != null && (author.getAvatarUrl() == null || author.getAvatarUrl().isBlank())) {
-            author.setAvatarUrl(avatarUrl);
+            if (UrlNormalizer.isHttpUrl(avatarUrl) || UrlNormalizer.isSafeLocalPath(avatarUrl)) {
+                author.setAvatarUrl(avatarUrl);
+            } else {
+                log.warn("Ignoring unsafe avatarUrl '{}' for author '{}'", avatarUrl, slug);
+            }
         }
 
         Object extObj = map.containsKey("external_links") ? map.get("external_links") : map.get("externalLinks");
@@ -104,7 +109,11 @@ public class AuthorSeeder implements ApplicationRunner {
                     String k = entry.getKey().toString().trim();
                     String v = entry.getValue().toString().trim();
                     if (!k.isEmpty() && !v.isEmpty()) {
-                        mergedLinks.putIfAbsent(k, v);
+                        if (UrlNormalizer.isHttpUrl(v)) {
+                            mergedLinks.putIfAbsent(k, v);
+                        } else {
+                            log.warn("Ignoring unsafe external link '{}' -> '{}' for author '{}'", k, v, slug);
+                        }
                     }
                 }
             }

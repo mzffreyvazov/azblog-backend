@@ -1,5 +1,7 @@
 package com.azblog.azblog_backend.security;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,24 +15,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lightweight, bounded in-memory per-IP token-bucket rate limiter.
+ * Lightweight, bounded in-memory per-IP token-bucket rate limiter backed by Caffeine.
  * Runs inside the SecurityFilterChain before UsernamePasswordAuthenticationFilter
- * so login floods are rejected before BCrypt password verification runs.
+ * so login floods (form login and HTTP Basic) are rejected before BCrypt runs.
  */
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
-    private static final long IDLE_EVICT_NANOS = TimeUnit.MINUTES.toNanos(5);
 
     private final RateLimitProperties properties;
     private final Clock clock;
-    private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
+    private final Cache<String, TokenBucket> buckets;
 
     public RateLimitFilter(RateLimitProperties properties) {
         this(properties, Clock.systemUTC());
@@ -39,6 +38,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     RateLimitFilter(RateLimitProperties properties, Clock clock) {
         this.properties = properties;
         this.clock = clock;
+        this.buckets = Caffeine.newBuilder()
+                .maximumSize(Math.max(1, properties.getMaxTrackedKeys()))
+                .expireAfterAccess(Duration.ofMinutes(5))
+                .ticker(() -> clock.millis() * 1_000_000L)
+                .build();
     }
 
     @Override
@@ -60,9 +64,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String key = spec.name() + "|" + clientIp;
         long nowNanos = clock.millis() * 1_000_000L;
 
-        evictIfOversized(nowNanos);
-
-        TokenBucket bucket = buckets.computeIfAbsent(key, k -> new TokenBucket(spec.limitPerMinute(), nowNanos));
+        TokenBucket bucket = buckets.get(key, k -> new TokenBucket(spec.limitPerMinute(), nowNanos));
         ConsumptionResult result = bucket.tryConsume(nowNanos);
 
         response.setHeader("X-RateLimit-Limit", String.valueOf(spec.limitPerMinute()));
@@ -90,7 +92,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    long estimatedBucketCount() {
+        buckets.cleanUp();
+        return buckets.estimatedSize();
+    }
+
     private BucketSpec classify(HttpServletRequest request) {
+        // Any request carrying an Authorization header (e.g. HTTP Basic brute-force) shares the login bucket.
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && !authHeader.isBlank()) {
+            return new BucketSpec("login", properties.getLoginPerMinute());
+        }
+
         String path = request.getRequestURI();
         if (path == null) {
             return null;
@@ -122,30 +135,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * With server.forward-headers-strategy=framework, Tomcat/Spring already resolves
-     * request.getRemoteAddr() safely from trusted reverse-proxy headers (Heroku/Caddy).
+     * Resolves the client IP after Spring/Tomcat forwarded-header handling (Heroku framework / Caddy native).
      */
     private String resolveClientIp(HttpServletRequest request) {
         String remoteAddr = request.getRemoteAddr();
         return (remoteAddr == null || remoteAddr.isBlank()) ? "unknown" : remoteAddr;
-    }
-
-    private void evictIfOversized(long nowNanos) {
-        int maxKeys = properties.getMaxTrackedKeys();
-        if (buckets.size() <= maxKeys) {
-            return;
-        }
-        Iterator<Map.Entry<String, TokenBucket>> it = buckets.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, TokenBucket> entry = it.next();
-            if (nowNanos - entry.getValue().lastSeenNanos() > IDLE_EVICT_NANOS) {
-                it.remove();
-            }
-        }
-        // Hard cap under distributed IP flood so heap remains strictly bounded
-        if (buckets.size() > maxKeys) {
-            buckets.clear();
-        }
     }
 
     private record BucketSpec(String name, int limitPerMinute) {
@@ -159,18 +153,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
         private final double refillPerNano;
         private double tokens;
         private long lastRefillNanos;
-        private volatile long lastSeenNanos;
 
         private TokenBucket(int limitPerMinute, long nowNanos) {
             this.capacity = limitPerMinute;
             this.refillPerNano = limitPerMinute / (double) TimeUnit.MINUTES.toNanos(1);
             this.tokens = limitPerMinute;
             this.lastRefillNanos = nowNanos;
-            this.lastSeenNanos = nowNanos;
         }
 
         synchronized ConsumptionResult tryConsume(long nowNanos) {
-            this.lastSeenNanos = nowNanos;
             if (nowNanos > lastRefillNanos) {
                 double added = (nowNanos - lastRefillNanos) * refillPerNano;
                 tokens = Math.min(capacity, tokens + added);
@@ -183,10 +174,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
             double missing = 1.0 - tokens;
             long waitSeconds = (long) Math.ceil((missing / refillPerNano) / 1_000_000_000.0);
             return new ConsumptionResult(false, 0, Math.max(1L, waitSeconds));
-        }
-
-        long lastSeenNanos() {
-            return lastSeenNanos;
         }
     }
 }

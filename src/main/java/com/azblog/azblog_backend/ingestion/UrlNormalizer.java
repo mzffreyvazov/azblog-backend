@@ -33,16 +33,103 @@ public final class UrlNormalizer {
     private UrlNormalizer() {
     }
 
-    public static String normalize(String rawUrl) {
+    public static boolean isHttpUrl(String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
-            return rawUrl;
+            return false;
+        }
+        String trimmed = rawUrl.trim();
+        if (hasControlChars(trimmed)) {
+            return false;
+        }
+        try {
+            URI uri = parseLenientUri(trimmed);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            return scheme != null
+                    && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+                    && host != null
+                    && !host.isBlank();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean isSafeLocalPath(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return false;
+        }
+        String trimmed = rawPath.trim();
+        return !hasControlChars(trimmed) && trimmed.startsWith("/") && !trimmed.startsWith("//");
+    }
+
+    /**
+     * Validates that {@code rawUrl} uses {@code http} or {@code https} with a non-blank host
+     * and returns an ASCII-safe percent-encoded form suitable for HTTP redirects/clients.
+     */
+    public static String toSafeAsciiHttpUrl(String rawUrl) {
+        if (!isHttpUrl(rawUrl)) {
+            return null;
+        }
+        String trimmed = rawUrl.trim();
+        try {
+            URI parsed = new URI(trimmed);
+            String ascii = parsed.toASCIIString();
+            URI validated = URI.create(ascii);
+            if (isValidHttpUri(validated)) {
+                return ascii;
+            }
+        } catch (Exception ignored) {
+        }
+        StringBuilder sb = new StringBuilder(trimmed.length() + 16);
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c <= 0x20 || c >= 0x7F || c == '"' || c == '<' || c == '>' || c == '\\'
+                    || c == '^' || c == '`' || c == '{' || c == '|' || c == '}') {
+                byte[] bytes = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    sb.append(String.format("%%%02X", b & 0xFF));
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        try {
+            URI encoded = URI.create(sb.toString());
+            return isValidHttpUri(encoded) ? encoded.toASCIIString() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isValidHttpUri(URI uri) {
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        return scheme != null
+                && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+                && host != null
+                && !host.isBlank();
+    }
+
+    private static boolean hasControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c <= 0x1F || c == 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String normalize(String rawUrl) {
+        if (!isHttpUrl(rawUrl)) {
+            return null;
         }
         try {
             URI uri = parseLenientUri(rawUrl.trim());
-            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
-            String host = uri.getHost() != null ? canonicalizeHost(uri.getHost()) : null;
-            if (host == null) {
-                return rawUrl.trim();
+            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            String host = canonicalizeHost(uri.getHost());
+            if (host.isEmpty()) {
+                return null;
             }
             int port = uri.getPort();
             if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) {
@@ -55,7 +142,7 @@ public final class UrlNormalizer {
             String query = filterQuery(uri.getRawQuery());
             return assembleUri(scheme, uri.getRawUserInfo(), host, port, path, query);
         } catch (Exception e) {
-            return rawUrl.trim();
+            return null;
         }
     }
 
@@ -97,6 +184,9 @@ public final class UrlNormalizer {
             return "";
         }
         String normalized = normalize(rawUrl);
+        if (normalized == null || normalized.isBlank()) {
+            return "";
+        }
         try {
             URI uri = parseLenientUri(normalized);
             String host = uri.getHost() != null ? stripWww(canonicalizeHost(uri.getHost())) : "";

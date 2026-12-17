@@ -2,13 +2,13 @@ package com.azblog.azblog_backend.link;
 
 import com.azblog.azblog_backend.ingestion.IngestionProperties;
 import com.azblog.azblog_backend.media.WaybackUrlResolver;
+import com.azblog.azblog_backend.security.OutboundUrlGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import javax.net.ssl.SSLException;
 import java.net.ConnectException;
-import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.UnknownHostException;
@@ -479,24 +479,8 @@ public class ExternalLinkCheckService {
         }
     }
 
-    /** Blocks probes against private, loopback and link-local addresses (admin-triggered SSRF guard). */
+    /** Blocks probes against private, loopback, link-local, CGNAT, and ULA addresses. */
     static boolean isSafePublicHost(URI uri) {
-        String scheme = uri.getScheme();
-        if (uri.getHost() == null || scheme == null
-                || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-            return false;
-        }
-        try {
-            for (InetAddress a : InetAddress.getAllByName(uri.getHost())) {
-                if (a.isAnyLocalAddress() || a.isLoopbackAddress() || a.isSiteLocalAddress()
-                        || a.isLinkLocalAddress() || a.isMulticastAddress()) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            // unresolvable host: it is a dead domain, let the probe classify it
-            return true;
-        }
+        return OutboundUrlGuard.isSafePublicHost(uri, true);
     }
 }
