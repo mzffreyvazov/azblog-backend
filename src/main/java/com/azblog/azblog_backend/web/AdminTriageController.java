@@ -12,6 +12,7 @@ import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.security.AdminSecurity;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
+import com.azblog.azblog_backend.triage.AdminJobCoordinator;
 import com.azblog.azblog_backend.triage.TriageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -46,6 +47,7 @@ public class AdminTriageController {
     private final AzDateFormatter azDateFormatter;
     private final PostLinkService postLinkService;
     private final ExternalLinkCheckService externalLinkCheckService;
+    private final AdminJobCoordinator adminJobCoordinator;
 
     public AdminTriageController(TriageService triageService,
                                  BlogRepository blogRepository,
@@ -54,9 +56,11 @@ public class AdminTriageController {
                                  TopicService topicService,
                                  AzDateFormatter azDateFormatter,
                                  PostLinkService postLinkService,
-                                 ExternalLinkCheckService externalLinkCheckService) {
+                                 ExternalLinkCheckService externalLinkCheckService,
+                                 AdminJobCoordinator adminJobCoordinator) {
         this.postLinkService = postLinkService;
         this.externalLinkCheckService = externalLinkCheckService;
+        this.adminJobCoordinator = adminJobCoordinator;
         this.triageService = triageService;
         this.blogRepository = blogRepository;
         this.ingestionOrchestrator = ingestionOrchestrator;
@@ -101,6 +105,7 @@ public class AdminTriageController {
         model.addAttribute("authorOptions", triageService.getAuthorsWithCounts(status));
         model.addAttribute("statusCounts", triageService.getStatusCounts(cleanAuthor));
         model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        model.addAttribute("adminJobs", adminJobCoordinator.getRecentJobs());
         model.addAttribute("activeMode", "");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
@@ -111,14 +116,19 @@ public class AdminTriageController {
 
     @PostMapping("/ingest-all")
     public String ingestAll(RedirectAttributes redirectAttributes) {
-        List<IngestionResult> results = ingestionOrchestrator.ingestAll();
-        String summary = results.stream()
-                .map(r -> r.isSuccess()
-                        ? String.format("%s: +%d yeni (oxundu: %d)", r.blogName(), r.savedCount(), r.fetchedCount())
-                        : String.format("%s: XƏTA (%s)", r.blogName(), r.errorMessage()))
-                .collect(Collectors.joining(" · "));
-        redirectAttributes.addFlashAttribute("flashMessage", "Mənbə yeniləndi — " + summary);
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "ingest-all",
+                "Bütün mənbələrdən yazı çəkilişi",
+                () -> {
+                    List<IngestionResult> results = ingestionOrchestrator.ingestAll();
+                    return results.stream()
+                            .map(r -> r.isSuccess()
+                                    ? String.format("%s: +%d yeni (oxundu: %d)", r.blogName(), r.savedCount(), r.fetchedCount())
+                                    : String.format("%s: XƏTA (%s)", r.blogName(), r.errorMessage()))
+                            .collect(Collectors.joining(" · "));
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/ingest/{blogId}")
@@ -126,46 +136,68 @@ public class AdminTriageController {
                              @RequestParam(name = "all", defaultValue = "false") boolean fetchAll,
                              @RequestParam(name = "limit", required = false) Integer limit,
                              RedirectAttributes redirectAttributes) {
-        IngestionResult result;
-        if (fetchAll) {
-            result = ingestionOrchestrator.ingestBlog(blogId, 0);
-        } else if (limit != null && limit > 0) {
-            result = ingestionOrchestrator.ingestBlog(blogId, limit);
-        } else {
-            result = ingestionOrchestrator.ingestBlog(blogId);
-        }
-        String msg = result.isSuccess()
-                ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d).",
-                        result.blogName(), result.savedCount(), result.fetchedCount(), result.skippedDuplicateCount())
-                : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
-        redirectAttributes.addFlashAttribute("flashMessage", msg);
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "ingest-blog:" + blogId,
+                "Mənbə #" + blogId + " yazı çəkilişi",
+                () -> {
+                    IngestionResult result;
+                    if (fetchAll) {
+                        result = ingestionOrchestrator.ingestBlog(blogId, 0);
+                    } else if (limit != null && limit > 0) {
+                        result = ingestionOrchestrator.ingestBlog(blogId, limit);
+                    } else {
+                        result = ingestionOrchestrator.ingestBlog(blogId);
+                    }
+                    return result.isSuccess()
+                            ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d, xəta: %d).",
+                                    result.blogName(), result.savedCount(), result.fetchedCount(),
+                                    result.skippedDuplicateCount(), result.failedPostCount())
+                            : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/links/resolve")
     public String resolveLinks(RedirectAttributes redirectAttributes) {
-        PostLinkService.ResolveSummary s = postLinkService.resolveAll();
-        redirectAttributes.addFlashAttribute("flashMessage", String.format(
-                "Keçidlər yeniləndi: %d yazı, %d keçid, %d-i daxili (azblog).", s.posts(), s.links(), s.internal()));
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "links-resolve",
+                "Daxili keçidlərin yenilənməsi",
+                () -> {
+                    PostLinkService.ResolveSummary s = postLinkService.resolveAll();
+                    return String.format("%d yazı, %d keçid, %d-i daxili (azblog).", s.posts(), s.links(), s.internal());
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/links/check-external")
     public String checkExternalLinks(@RequestParam(name = "limit", defaultValue = "200") int limit,
                                      RedirectAttributes redirectAttributes) {
-        ExternalLinkCheckService.CheckSummary s = externalLinkCheckService.checkPending(Math.max(1, Math.min(limit, 2000)));
-        redirectAttributes.addFlashAttribute("flashMessage", String.format(
-                "Xarici keçidlər yoxlandı: %d yoxlandı, %d işləkdir, %d daxiliyə yüksəldildi, %d Wayback ilə bərpa edildi, %d arxivsiz ölü, %d keçildi.",
-                s.checked(), s.live(), s.upgradedInternal(), s.rescued(), s.deadUnarchived(), s.skipped()));
-        return "redirect:/admin/triage";
+        int boundedLimit = Math.max(1, Math.min(limit, 2000));
+        return submitAsyncJob(
+                "links-check-external",
+                "Xarici keçidlərin yoxlanması (limit=" + boundedLimit + ")",
+                () -> {
+                    ExternalLinkCheckService.CheckSummary s = externalLinkCheckService.checkPending(boundedLimit);
+                    return String.format("%d yoxlandı, %d işləkdir, %d daxiliyə yüksəldildi, %d Wayback ilə bərpa edildi, %d arxivsiz ölü, %d keçildi.",
+                            s.checked(), s.live(), s.upgradedInternal(), s.rescued(), s.deadUnarchived(), s.skipped());
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/triage/refresh-metadata")
     public String refreshMetadata(RedirectAttributes redirectAttributes) {
-        int updated = ingestionOrchestrator.refreshExistingMetadata();
-        redirectAttributes.addFlashAttribute("flashMessage",
-                "Mövcud yazılar yenidən qiymətləndirildi (" + updated + " yazı yeniləndi).");
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "refresh-metadata",
+                "Mövzu və müəlliflərin yenilənməsi",
+                () -> {
+                    int updated = ingestionOrchestrator.refreshExistingMetadata();
+                    return updated + " yazı yeniləndi.";
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/media/backfill/{blogId}")
@@ -176,23 +208,33 @@ public class AdminTriageController {
                                     @RequestParam(name = "forceReExtract", defaultValue = "false") boolean forceReExtract,
                                     @RequestParam(name = "retryFailed", defaultValue = "true") boolean retryFailed,
                                     RedirectAttributes redirectAttributes) {
-        MediaBackfillService.BackfillSummary summary = mediaBackfillService.backfillBlog(
-                blogId, reExtract, publishedOnly, limit, forceReExtract, retryFailed);
-        redirectAttributes.addFlashAttribute("flashMessage",
-                String.format("%s şəkilləri bərpa edildi: %d yazı yoxlandı, %d şəkil saxlandı, %d xəta.",
-                        summary.blogName(), summary.processedPosts(), summary.storedImages(), summary.failedImages()));
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "media-backfill:" + blogId,
+                "Mənbə #" + blogId + " şəkil bərpası",
+                () -> {
+                    MediaBackfillService.BackfillSummary summary = mediaBackfillService.backfillBlog(
+                            blogId, reExtract, publishedOnly, limit, forceReExtract, retryFailed);
+                    return String.format("%s: %d yazı yoxlandı, %d şəkil saxlandı, %d xəta.",
+                            summary.blogName(), summary.processedPosts(), summary.storedImages(), summary.failedImages());
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/media/backfill-videos/{blogId}")
     public String backfillBlogVideos(@PathVariable("blogId") Long blogId,
                                      @RequestParam(name = "limit", defaultValue = "0") int limit,
                                      RedirectAttributes redirectAttributes) {
-        MediaBackfillService.VideoBackfillSummary summary = mediaBackfillService.backfillVideoEmbedsForBlog(blogId, limit);
-        redirectAttributes.addFlashAttribute("flashMessage",
-                String.format("%s videoları yoxlandı: %d yazı skan edildi, %d yazıda %d video bərpa edildi.",
-                        summary.blogName(), summary.scannedPosts(), summary.updatedPosts(), summary.videosFound()));
-        return "redirect:/admin/triage";
+        return submitAsyncJob(
+                "video-backfill:" + blogId,
+                "Mənbə #" + blogId + " video bərpası",
+                () -> {
+                    MediaBackfillService.VideoBackfillSummary summary = mediaBackfillService.backfillVideoEmbedsForBlog(blogId, limit);
+                    return String.format("%s: %d yazı skan edildi, %d yazıda %d video bərpa edildi.",
+                            summary.blogName(), summary.scannedPosts(), summary.updatedPosts(), summary.videosFound());
+                },
+                redirectAttributes
+        );
     }
 
     @PostMapping("/media/backfill-all")
@@ -201,12 +243,29 @@ public class AdminTriageController {
                                    @RequestParam(name = "forceReExtract", defaultValue = "false") boolean forceReExtract,
                                    @RequestParam(name = "retryFailed", defaultValue = "true") boolean retryFailed,
                                    RedirectAttributes redirectAttributes) {
-        List<MediaBackfillService.BackfillSummary> summaries = mediaBackfillService.backfillAll(
-                reExtract, publishedOnly, forceReExtract, retryFailed);
-        String msg = summaries.stream()
-                .map(s -> String.format("%s (+%d şəkil)", s.blogName(), s.storedImages()))
-                .collect(Collectors.joining(" · "));
-        redirectAttributes.addFlashAttribute("flashMessage", "Şəkil bərpası tamamlandı — " + msg);
+        return submitAsyncJob(
+                "media-backfill-all",
+                "Bütün mənbələr üçün şəkil bərpası",
+                () -> {
+                    List<MediaBackfillService.BackfillSummary> summaries = mediaBackfillService.backfillAll(
+                            reExtract, publishedOnly, forceReExtract, retryFailed);
+                    return summaries.stream()
+                            .map(s -> String.format("%s (+%d şəkil)", s.blogName(), s.storedImages()))
+                            .collect(Collectors.joining(" · "));
+                },
+                redirectAttributes
+        );
+    }
+
+    private String submitAsyncJob(String jobKey,
+                                 String label,
+                                 java.util.function.Supplier<String> task,
+                                 RedirectAttributes redirectAttributes) {
+        AdminJobCoordinator.SubmissionResult submission = adminJobCoordinator.submit(jobKey, label, task);
+        String msg = submission.accepted()
+                ? "Əməliyyat arxa planda başladıldı: " + label
+                : "Bu əməliyyat artıq arxa planda icra olunur: " + label;
+        redirectAttributes.addFlashAttribute("flashMessage", msg);
         return "redirect:/admin/triage";
     }
 

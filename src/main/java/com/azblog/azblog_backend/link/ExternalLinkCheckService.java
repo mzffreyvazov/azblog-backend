@@ -34,6 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,7 +48,7 @@ import java.util.regex.Pattern;
  * </ol>
  */
 @Service
-public class ExternalLinkCheckService {
+public class ExternalLinkCheckService implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(ExternalLinkCheckService.class);
     static final Duration RECHECK_TTL = Duration.ofDays(60);
@@ -67,7 +68,8 @@ public class ExternalLinkCheckService {
     private final IngestionProperties properties;
     private final PostLinkRepository repository;
     private final PostLinkService postLinkService;
-    private long lastWaybackCallMs = 0L;
+    private final AtomicLong nextWaybackAllowedMs = new AtomicLong(0L);
+    private final AtomicBoolean running = new AtomicBoolean(false);
 
     public ExternalLinkCheckService(IngestionProperties properties,
                                     PostLinkRepository repository,
@@ -102,7 +104,25 @@ public class ExternalLinkCheckService {
         static WaybackLookup rateLimited() { return new WaybackLookup(LookupOutcome.RATE_LIMITED, null); }
     }
 
+    @Override
+    public void close() {
+        http.close();
+        probeHttp.close();
+    }
+
     public CheckSummary checkPending(int limit) {
+        if (!running.compareAndSet(false, true)) {
+            log.warn("External link check skipped because a run is already in progress");
+            return new CheckSummary(0, 0, 0, 0, 0, 0);
+        }
+        try {
+            return checkPendingInternal(limit);
+        } finally {
+            running.set(false);
+        }
+    }
+
+    private CheckSummary checkPendingInternal(int limit) {
         List<PostLinkRepository.PendingUrl> pending =
                 repository.findPendingExternal(limit, Instant.now().minus(RECHECK_TTL));
         if (pending.isEmpty()) {
@@ -408,15 +428,22 @@ public class ExternalLinkCheckService {
     }
 
     private void paceWayback() {
-        long wait = WAYBACK_GAP_MS - (System.currentTimeMillis() - lastWaybackCallMs);
-        if (wait > 0) {
-            try {
-                Thread.sleep(wait);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+        while (true) {
+            long now = System.currentTimeMillis();
+            long prevAllowed = nextWaybackAllowedMs.get();
+            long scheduled = Math.max(now, prevAllowed);
+            if (nextWaybackAllowedMs.compareAndSet(prevAllowed, scheduled + WAYBACK_GAP_MS)) {
+                long wait = scheduled - now;
+                if (wait > 0) {
+                    try {
+                        Thread.sleep(wait);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return;
             }
         }
-        lastWaybackCallMs = System.currentTimeMillis();
     }
 
     /** Extracts a usable https snapshot URL from the availability API JSON, or null. */

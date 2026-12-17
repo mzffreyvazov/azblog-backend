@@ -39,11 +39,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 
 /**
@@ -69,6 +65,7 @@ public class MediaPreservationService {
     private final ArchivedBodyRepository archivedBodyRepository;
     private final ObjectMapper objectMapper;
     private final Parser markdownParser;
+    private final Semaphore downloadPermits;
 
     public MediaPreservationService(MediaAssetRepository mediaAssetRepository,
                                     MediaStorage mediaStorage,
@@ -87,6 +84,7 @@ public class MediaPreservationService {
         this.archivedBodyRepository = archivedBodyRepository;
         this.objectMapper = objectMapper;
         this.markdownParser = Parser.builder().build();
+        this.downloadPermits = new Semaphore(Math.max(1, Math.min(mediaProperties.getLiveConcurrency(), 6)));
     }
 
     public PreservationResult preserveMediaForPost(Post post, ArchivedBody archivedBody) {
@@ -107,53 +105,6 @@ public class MediaPreservationService {
                 : "";
         List<MarkdownImageRef> refs = !markdown.isBlank() ? collectMarkdownImages(markdown) : List.of();
         String currentCover = post.getCoverImageUrl();
-
-        if (!isArchivedFirst(post, archivedBody)) {
-            Map<String, Boolean> uniqueUrls = new LinkedHashMap<>();
-            for (MarkdownImageRef ref : refs) {
-                String rawUrl = ref.url();
-                if (!rawUrl.startsWith("/media/") && !contentExtractor.isInlineBase64ImageUri(rawUrl)) {
-                    String cleanOriginal = WaybackUrlResolver.stripWaybackPrefix(rawUrl);
-                    if (contentExtractor.isUsableImageUrl(cleanOriginal)) {
-                        uniqueUrls.putIfAbsent(cleanOriginal, false);
-                    }
-                }
-            }
-            if (currentCover != null && !currentCover.isBlank() && !currentCover.startsWith("/media/")) {
-                String cleanCover = WaybackUrlResolver.stripWaybackPrefix(currentCover);
-                if (contentExtractor.isUsableImageUrl(cleanCover)) {
-                    uniqueUrls.put(cleanCover, true);
-                }
-            }
-
-            if (uniqueUrls.size() >= 2) {
-                int poolSize = Math.min(mediaProperties.getLiveConcurrency(), uniqueUrls.size());
-                try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
-                    List<Callable<Map.Entry<String, MediaAsset>>> tasks = new ArrayList<>(uniqueUrls.size());
-                    for (Map.Entry<String, Boolean> entry : uniqueUrls.entrySet()) {
-                        tasks.add(() -> Map.entry(
-                                entry.getKey(),
-                                resolveOrDownload(post, archivedBody, entry.getKey(), entry.getValue(), retryFailed)
-                        ));
-                    }
-                    List<Future<Map.Entry<String, MediaAsset>>> futures = pool.invokeAll(tasks);
-                    for (Future<Map.Entry<String, MediaAsset>> future : futures) {
-                        Map.Entry<String, MediaAsset> resolved = future.get();
-                        resolvedByRawUrl.put(resolved.getKey(), resolved.getValue());
-                        if (resolved.getValue().getStatus() == MediaStatus.STORED) {
-                            storedCount++;
-                        } else if (resolved.getValue().getStatus() == MediaStatus.FAILED) {
-                            failedCount++;
-                        }
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("Interrupted while downloading images for post " + post.getId(), e);
-                } catch (ExecutionException e) {
-                    log.warn("Parallel image download failed for post {}: {}", post.getId(), e.getMessage());
-                }
-            }
-        }
 
         String firstLocalBodyUrl = null;
         MediaAsset firstStoredBodyAsset = null;
@@ -457,11 +408,7 @@ public class MediaPreservationService {
     private MediaAsset tryDownloadCandidates(MediaAsset asset, Iterable<String> candidates) {
         for (String targetUrl : candidates) {
             try {
-                if (targetUrl.contains("web.archive.org") && mediaProperties.getWaybackMediaDelayMs() > 0) {
-                    Thread.sleep(mediaProperties.getWaybackMediaDelayMs());
-                }
-                IngestionHttpClient.DownloadedBytes downloaded =
-                        httpClient.fetchBytes(targetUrl, mediaProperties.getMaxFileSizeBytes(), mediaProperties.getImageTimeoutSeconds());
+                IngestionHttpClient.DownloadedBytes downloaded = downloadBounded(targetUrl);
                 ValidatedImage validated = validateImageBytes(downloaded.bytes());
                 if (validated == null) {
                     log.debug("Rejected invalid/tiny image from {}", targetUrl);
@@ -486,6 +433,20 @@ public class MediaPreservationService {
             }
         }
         return null;
+    }
+
+    private IngestionHttpClient.DownloadedBytes downloadBounded(String targetUrl)
+            throws IOException, InterruptedException {
+        downloadPermits.acquire();
+        try {
+            if (targetUrl.contains("web.archive.org") && mediaProperties.getWaybackMediaDelayMs() > 0) {
+                Thread.sleep(mediaProperties.getWaybackMediaDelayMs());
+            }
+            return httpClient.fetchBytes(
+                    targetUrl, mediaProperties.getMaxFileSizeBytes(), mediaProperties.getImageTimeoutSeconds());
+        } finally {
+            downloadPermits.release();
+        }
     }
 
     private List<String> lookupCdxImageCandidates(String originalUrl) {

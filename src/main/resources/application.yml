@@ -95,4 +95,6 @@ azblog:
     wayback-delay-ms: 1500
     cdx-limit: 5000
     http-timeout-seconds: 60
+    schedule-enabled: ${AZBLOG_INGESTION_SCHEDULE_ENABLED:false}
+    schedule-cron: "${AZBLOG_INGESTION_SCHEDULE_CRON:0 0 */6 * * *}"
     user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AzBlog/1.0"

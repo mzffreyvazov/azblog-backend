@@ -4,6 +4,9 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -31,20 +34,55 @@ public class LocalFileMediaStorage implements MediaStorage {
         if (!target.startsWith(rootDir)) {
             throw new IllegalArgumentException("Path traversal detected for " + storageKey);
         }
-        synchronized (this) {
-            Files.createDirectories(rootDir);
-            if (Files.isRegularFile(target)) {
-                return storageKey;
-            }
-
-            Path tempFile = Files.createTempFile(rootDir, "media-", ".tmp");
-            try {
-                Files.write(tempFile, bytes);
-                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(tempFile);
-            }
+        Files.createDirectories(rootDir);
+        if (Files.isRegularFile(target)) {
             return storageKey;
+        }
+
+        Path tempFile = Files.createTempFile(rootDir, "media-", ".tmp");
+        try {
+            Files.write(tempFile, bytes);
+            moveAtomicallyWithFallback(tempFile, target, bytes.length);
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
+        return storageKey;
+    }
+
+    private void moveAtomicallyWithFallback(Path tempFile, Path target, int expectedLength) throws IOException {
+        try {
+            Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            try {
+                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (FileSystemException race) {
+                if (!isMatchingExistingFile(target, expectedLength)) {
+                    throw race;
+                }
+            }
+        } catch (FileAlreadyExistsException e) {
+            if (!isMatchingExistingFile(target, expectedLength)) {
+                throw e;
+            }
+        } catch (FileSystemException race) {
+            // On Windows NTFS, concurrent atomic renames onto the same target can surface as AccessDeniedException.
+            if (!isMatchingExistingFile(target, expectedLength)) {
+                try {
+                    Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException fallbackEx) {
+                    if (!isMatchingExistingFile(target, expectedLength)) {
+                        throw fallbackEx;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isMatchingExistingFile(Path target, int expectedLength) {
+        try {
+            return Files.isRegularFile(target) && Files.size(target) == expectedLength;
+        } catch (IOException ignored) {
+            return false;
         }
     }
 

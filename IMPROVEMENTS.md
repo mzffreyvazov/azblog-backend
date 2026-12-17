@@ -53,13 +53,13 @@
   - [x] Add a `https?://` scheme guard before rendering `href` in `static/js/bookmarks.js`.
 
 ### 4. Async Background Job Runner & Scheduled Ingestion
-- **Status:** ⏳ Planned
-- **Where:** `web/AdminTriageController.java`, `ingestion/IngestionOrchestrator.java`, `media/MediaBackfillService.java`, `link/PostLinkService.java`, `link/ExternalLinkCheckService.java`
+- **Status:** ✅ Done
+- **Where:** `triage/AdminJobConfig.java`, `triage/AdminJobCoordinator.java`, `ingestion/ScheduledIngestionJob.java`, `web/AdminTriageController.java`, `ingestion/IngestionOrchestrator.java`, `media/MediaBackfillService.java`, `link/PostLinkService.java`, `link/ExternalLinkCheckService.java`
 - **Issue:** Long-running admin tasks (`ingestAll`, `ingestBlog`, `backfillBlogMedia`, `backfillBlogVideos`, `resolveLinks`, `checkExternalLinks`, `refreshMetadata`) run synchronously on Tomcat HTTP threads, hitting Heroku's 30s timeout (`H12`) and browser/proxy timeouts, holding `synchronized` monitors, and risking overlapping duplicate runs.
 - **Action items:**
-  - [ ] Introduce an `AdminJobCoordinator` backed by a Spring-managed Java 21 virtual-thread `TaskExecutor` (plus optional `background_jobs` Flyway table for history across restarts) with single-run locking per job key.
-  - [ ] Make admin POST endpoints enqueue jobs immediately and redirect to `/admin/triage` with a live/last job status banner.
-  - [ ] Add a configurable `@Scheduled` job (disabled in tests) to automatically ingest `ACTIVE` blogs.
+  - [x] Introduce an `AdminJobCoordinator` backed by a Spring-managed Java 21 virtual-thread `TaskExecutor` (plus optional `background_jobs` Flyway table for history across restarts) with single-run locking per job key.
+  - [x] Make admin POST endpoints enqueue jobs immediately and redirect to `/admin/triage` with a live/last job status banner.
+  - [x] Add a configurable `@Scheduled` job (disabled in tests) to automatically ingest `ACTIVE` blogs.
 
 ### 5. Search Performance vs. `statement_timeout = 5s`
 - **Status:** ✅ Done
@@ -84,7 +84,7 @@
 ## P1 — Concurrency, Caching & Testing
 
 ### 7. Concurrency, Thread-Pool & `HttpClient` Lifecycle Fixes
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `link/ExternalLinkCheckService.java`, `media/MediaBackfillService.java`, `media/MediaPreservationService.java`, `media/LocalFileMediaStorage.java`, `ingestion/IngestionHttpClient.java`
 - **Issue:**
   1. `ExternalLinkCheckService#lastWaybackCallMs` is an unsynchronized mutable `long` on a singleton bean.
@@ -92,17 +92,17 @@
   3. `LocalFileMediaStorage#store` uses `synchronized (this)` around disk I/O (serializing writes and pinning Java 21 virtual threads).
   4. Three `java.net.http.HttpClient` instances are never closed on shutdown, and `IngestionHttpClient` ignores `Retry-After` headers and has no circuit breaker for prolonged Archive.org `503`s.
 - **Action items:**
-  - [ ] Remove the nested `ExecutorService` inside `MediaPreservationService` (use a shared bounded executor / `Semaphore`), and guard `ExternalLinkCheckService` via single-run locking.
-  - [ ] Make `LocalFileMediaStorage#store` lock-free using unique temp files + atomic move (`ATOMIC_MOVE` with fallback).
-  - [ ] Implement `AutoCloseable` on `IngestionHttpClient` and `ExternalLinkCheckService`, respect capped `Retry-After` on `429`/`503`, and fail fast after N consecutive upstream `503`/timeout errors.
+  - [x] Remove the nested `ExecutorService` inside `MediaPreservationService` (use a shared bounded executor / `Semaphore`), and guard `ExternalLinkCheckService` via single-run locking.
+  - [x] Make `LocalFileMediaStorage#store` lock-free using unique temp files + atomic move (`ATOMIC_MOVE` with fallback).
+  - [x] Implement `AutoCloseable` on `IngestionHttpClient` and `ExternalLinkCheckService`, respect capped `Retry-After` on `429`/`503`, and fail fast after N consecutive upstream `503`/timeout errors.
 
 ### 8. Atomic Post Persistence & Per-Post Error Isolation During Ingestion
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `ingestion/IngestionOrchestrator.java` (`ingestBlogInternal`, `persistNewPost`)
 - **Issue:** `persistNewPost` commits `posts`, `post_topics`, and `archived_bodies` in separate transactions (a failure mid-way leaves an orphaned `Post` without its mirrored body), and `onPost` has no per-post `try/catch` (one malformed post aborts the entire blog run).
 - **Action items:**
-  - [ ] Wrap DB writes (`post` + `topics` + `archivedBody`) inside a single `TransactionTemplate.execute(...)` call, keeping `mediaPreservationService` HTTP I/O strictly *outside* the DB transaction.
-  - [ ] Wrap each `onPost` invocation in a `try/catch` that logs and counts failed items without aborting the rest of the blog run.
+  - [x] Wrap DB writes (`post` + `topics` + `archivedBody`) inside a single `TransactionTemplate.execute(...)` call, keeping `mediaPreservationService` HTTP I/O strictly *outside* the DB transaction.
+  - [x] Wrap each `onPost` invocation in a `try/catch` that logs and counts failed items without aborting the rest of the blog run.
 
 ### 9. Daily Homepage Caching & Removing Unused `blogs` Queries
 - **Status:** ✅ Done

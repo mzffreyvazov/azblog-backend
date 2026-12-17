@@ -181,10 +181,9 @@ public class MediaBackfillService {
 
         boolean isArchivedBlog = blog.getActivityStatus() == ActivityStatus.ARCHIVED_ONLY
                 || blog.getHostingMode() == HostingMode.ARCHIVED_MIRROR;
-        int poolSize = Math.min(
-                eligible.size(),
-                isArchivedBlog ? mediaProperties.getWaybackConcurrency() : mediaProperties.getLiveConcurrency()
-        );
+        int maxConcurrency = Math.min(6,
+                isArchivedBlog ? mediaProperties.getWaybackConcurrency() : mediaProperties.getLiveConcurrency());
+        int poolSize = Math.max(1, Math.min(eligible.size(), maxConcurrency));
 
         AtomicInteger processedPosts = new AtomicInteger();
         AtomicInteger storedImages = new AtomicInteger();
@@ -290,10 +289,9 @@ public class MediaBackfillService {
 
         boolean isWaybackBlog = blog.getActivityStatus() == ActivityStatus.ARCHIVED_ONLY
                 || blog.getHostingMode() == HostingMode.ARCHIVED_MIRROR;
-        int poolSize = Math.min(
-                candidates.size(),
-                isWaybackBlog ? mediaProperties.getWaybackConcurrency() : mediaProperties.getLiveConcurrency()
-        );
+        int maxConcurrency = Math.min(6,
+                isWaybackBlog ? mediaProperties.getWaybackConcurrency() : mediaProperties.getLiveConcurrency());
+        int poolSize = Math.max(1, Math.min(candidates.size(), maxConcurrency));
 
         AtomicInteger scanned = new AtomicInteger();
         AtomicInteger updatedPosts = new AtomicInteger();

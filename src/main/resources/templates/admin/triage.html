@@ -22,6 +22,34 @@
         Əməliyyat tamamlandı.
     </div>
 
+    <details th:if="${adminJobs != null and !#lists.isEmpty(adminJobs)}" class="sources-panel" open aria-label="Arxa plan tapşırıqları">
+        <summary class="sources-panel-summary">
+            <span class="sources-panel-title" th:text="'Arxa Plan Tapşırıqları (' + ${#lists.size(adminJobs)} + ')'">Arxa Plan Tapşırıqları</span>
+            <span class="sources-panel-hint">Statuslar</span>
+        </summary>
+        <div class="sources-panel-head">
+            <a th:href="@{/admin/triage(status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${triagePage.page()})}" class="btn">Statusu yenilə</a>
+        </div>
+        <div class="sources-list">
+            <div th:each="job : ${adminJobs}" class="source-row">
+                <div>
+                    <div class="source-name">
+                        <span th:text="${job.label()}">Tapşırıq</span>
+                        <span class="noteworthy-badge"
+                              th:text="${job.status().name() == 'RUNNING'} ? 'İcra olunur' : (${job.status().name() == 'COMPLETED'} ? 'Tamamlandı' : 'Xəta')">Status</span>
+                    </div>
+                    <div class="source-meta">
+                        <span th:text="'Başladı: ' + ${azDates.fullDate(job.startedAt())}">Başladı</span>
+                        <span th:if="${job.finishedAt() != null}"
+                              th:text="' · Bitdi: ' + ${azDates.fullDate(job.finishedAt())}"></span>
+                        <span th:if="${job.summary() != null and !job.summary().isEmpty()}"
+                              th:text="' · ' + ${job.summary()}"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </details>
+
     <details class="sources-panel" aria-label="Mənbələr">
         <summary class="sources-panel-summary">
             <span class="sources-panel-title" th:text="'Qeydiyyatlı Mənbələr (' + ${#lists.size(blogs)} + ')'">Qeydiyyatlı Mənbələr</span>

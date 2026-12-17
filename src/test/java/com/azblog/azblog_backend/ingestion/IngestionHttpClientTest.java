@@ -11,7 +11,13 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -189,6 +195,86 @@ class IngestionHttpClientTest {
                     .hasMessageContaining("exceeds max size");
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void respectsCappedRetryAfterHeaderAndTripsArchiveCircuitBreaker() throws Exception {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
+        assertThat(IngestionHttpClient.parseRetryAfterMillis(Optional.of("3"), 2000L, 15_000L, fixedClock))
+                .isEqualTo(3000L);
+        assertThat(IngestionHttpClient.parseRetryAfterMillis(Optional.of("120"), 2000L, 15_000L, fixedClock))
+                .isEqualTo(15_000L);
+        assertThat(IngestionHttpClient.parseRetryAfterMillis(Optional.of("Thu, 17 Dec 2026 12:00:05 GMT"), 2000L, 15_000L, fixedClock))
+                .isEqualTo(5000L);
+
+        AtomicInteger serverHits = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/archive-503", ex -> {
+            int n = serverHits.incrementAndGet();
+            if (n == 1) {
+                ex.getResponseHeaders().add("Retry-After", "4");
+                ex.sendResponseHeaders(429, -1);
+            } else {
+                ex.sendResponseHeaders(503, -1);
+            }
+            ex.close();
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            HttpClient rawNoRedirect = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            List<Long> sleepDurations = new ArrayList<>();
+            IngestionHttpClient client = new IngestionHttpClient(
+                    new IngestionProperties(),
+                    rawNoRedirect,
+                    uri -> {},
+                    fixedClock,
+                    sleepDurations::add
+            );
+
+            // Rewrite host to web.archive.org for circuit-breaker testing via custom validator?
+            // Use HttpClient/URI directly against 127.0.0.1 for Retry-After first:
+            assertThatThrownBy(() -> client.fetchUtf8("http://127.0.0.1:" + port + "/archive-503"))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("HTTP 503");
+            assertThat(sleepDurations).containsExactly(4000L);
+            client.close();
+        } finally {
+            server.stop(0);
+        }
+
+        // Verify Archive.org circuit breaker trips after 5 consecutive 503s and fails fast on 6th call
+        AtomicInteger archiveCalls = new AtomicInteger();
+        HttpClient mockHttpClient = org.mockito.Mockito.mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        java.net.http.HttpResponse<java.io.InputStream> resp503 = org.mockito.Mockito.mock(java.net.http.HttpResponse.class);
+        org.mockito.Mockito.when(resp503.statusCode()).thenReturn(503);
+        org.mockito.Mockito.when(resp503.headers()).thenReturn(java.net.http.HttpHeaders.of(java.util.Map.of(), (a, b) -> true));
+        org.mockito.Mockito.when(resp503.body()).thenAnswer(inv -> java.io.InputStream.nullInputStream());
+        org.mockito.Mockito.when(mockHttpClient.send(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.<java.net.http.HttpResponse.BodyHandler<java.io.InputStream>>any()))
+                .thenAnswer(inv -> {
+                    archiveCalls.incrementAndGet();
+                    return resp503;
+                });
+
+        try (IngestionHttpClient archiveClient = new IngestionHttpClient(
+                new IngestionProperties(), mockHttpClient, uri -> {}, fixedClock, ms -> {})) {
+            for (int i = 0; i < IngestionHttpClient.ARCHIVE_FAILURE_THRESHOLD; i++) {
+                assertThatThrownBy(() -> archiveClient.fetchUtf8("https://web.archive.org/cdx/search/cdx?url=example.az"))
+                        .isInstanceOf(IOException.class)
+                        .hasMessageContaining("HTTP 503");
+            }
+            int callsAtTrip = archiveCalls.get();
+            assertThatThrownBy(() -> archiveClient.fetchUtf8("https://web.archive.org/cdx/search/cdx?url=example.az"))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("circuit breaker open");
+            assertThat(archiveCalls.get()).isEqualTo(callsAtTrip);
         }
     }
 }

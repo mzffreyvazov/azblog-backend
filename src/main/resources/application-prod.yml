@@ -41,5 +41,7 @@ server:
 azblog:
   backfill:
     on-startup: ${AZBLOG_BACKFILL_ON_STARTUP:false}
+  ingestion:
+    schedule-enabled: ${AZBLOG_INGESTION_SCHEDULE_ENABLED:true}
   security:
     require-strong-password: ${AZBLOG_REQUIRE_STRONG_ADMIN_PASSWORD:true}

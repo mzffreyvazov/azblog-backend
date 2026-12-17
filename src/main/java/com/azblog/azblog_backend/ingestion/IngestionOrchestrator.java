@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.author.Author;
 import com.azblog.azblog_backend.author.AuthorResolutionService;
+import com.azblog.azblog_backend.blog.ActivityStatus;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.blog.IngestMethod;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -47,6 +49,7 @@ public class IngestionOrchestrator {
     private final WaybackCdxIngestionStrategy waybackStrategy;
     private final AuthorResolutionService authorResolutionService;
     private final TopicService topicService;
+    private final TransactionTemplate transactionTemplate;
 
     public IngestionOrchestrator(BlogRepository blogRepository,
                                  PostRepository postRepository,
@@ -58,7 +61,8 @@ public class IngestionOrchestrator {
                                  MediaPreservationService mediaPreservationService,
                                  WaybackCdxIngestionStrategy waybackStrategy,
                                  AuthorResolutionService authorResolutionService,
-                                 TopicService topicService) {
+                                 TopicService topicService,
+                                 TransactionTemplate transactionTemplate) {
         this.blogRepository = blogRepository;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
@@ -70,6 +74,7 @@ public class IngestionOrchestrator {
         this.waybackStrategy = waybackStrategy;
         this.authorResolutionService = authorResolutionService;
         this.topicService = topicService;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
@@ -77,6 +82,18 @@ public class IngestionOrchestrator {
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<IngestionResult> results = new ArrayList<>(blogs.size());
         for (Blog blog : blogs) {
+            results.add(ingestBlogInternal(blog, properties.getMaxPostsPerRun()));
+        }
+        return results;
+    }
+
+    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    public synchronized List<IngestionResult> ingestActiveBlogs() {
+        List<Blog> activeBlogs = blogRepository.findAllByOrderByNameAsc().stream()
+                .filter(blog -> blog.getActivityStatus() == ActivityStatus.ACTIVE)
+                .toList();
+        List<IngestionResult> results = new ArrayList<>(activeBlogs.size());
+        for (Blog blog : activeBlogs) {
             results.add(ingestBlogInternal(blog, properties.getMaxPostsPerRun()));
         }
         return results;
@@ -175,29 +192,40 @@ public class IngestionOrchestrator {
             AtomicInteger fetched = new AtomicInteger();
             AtomicInteger saved = new AtomicInteger();
             AtomicInteger skipped = new AtomicInteger();
+            AtomicInteger failedPosts = new AtomicInteger();
 
             Consumer<RawPost> onPost = raw -> {
-                if (!UrlNormalizer.isHttpUrl(raw.canonicalUrl())) {
-                    log.warn("Skipping post with invalid or non-HTTP(S) canonicalUrl '{}' from '{}'",
-                            raw.canonicalUrl(), blog.getName());
-                    skipped.incrementAndGet();
-                    return;
+                try {
+                    if (raw == null || !UrlNormalizer.isHttpUrl(raw.canonicalUrl())) {
+                        log.warn("Skipping post with invalid or non-HTTP(S) canonicalUrl '{}' from '{}'",
+                                raw != null ? raw.canonicalUrl() : null, blog.getName());
+                        skipped.incrementAndGet();
+                        return;
+                    }
+                    String dedupKey = UrlNormalizer.dedupKey(raw.canonicalUrl());
+                    String titleDateKey = UrlNormalizer.titleDateKey(raw.title(), raw.publishedAt());
+                    if (existingDedupKeys.contains(dedupKey)
+                            || (titleDateKey != null && existingTitleDateKeys.contains(titleDateKey))
+                            || postRepository.existsByCanonicalUrl(raw.canonicalUrl())) {
+                        skipped.incrementAndGet();
+                        return;
+                    }
+                    persistNewPost(blog, raw);
+                    existingUrls.add(raw.canonicalUrl());
+                    existingDedupKeys.add(dedupKey);
+                    if (titleDateKey != null) {
+                        existingTitleDateKeys.add(titleDateKey);
+                    }
+                    saved.incrementAndGet();
+                } catch (Exception e) {
+                    failedPosts.incrementAndGet();
+                    log.warn("Failed persisting post '{}' ({}) from '{}': {}",
+                            raw != null ? raw.title() : null,
+                            raw != null ? raw.canonicalUrl() : null,
+                            blog.getName(),
+                            e.getMessage(),
+                            e);
                 }
-                String dedupKey = UrlNormalizer.dedupKey(raw.canonicalUrl());
-                String titleDateKey = UrlNormalizer.titleDateKey(raw.title(), raw.publishedAt());
-                if (existingDedupKeys.contains(dedupKey)
-                        || (titleDateKey != null && existingTitleDateKeys.contains(titleDateKey))
-                        || postRepository.existsByCanonicalUrl(raw.canonicalUrl())) {
-                    skipped.incrementAndGet();
-                    return;
-                }
-                persistNewPost(blog, raw);
-                existingUrls.add(raw.canonicalUrl());
-                existingDedupKeys.add(dedupKey);
-                if (titleDateKey != null) {
-                    existingTitleDateKeys.add(titleDateKey);
-                }
-                saved.incrementAndGet();
             };
 
             fetched.addAndGet(strategy.fetchAndConsume(blog, existingUrls, maxPosts, onPost));
@@ -216,77 +244,86 @@ public class IngestionOrchestrator {
             blog.setLastCrawledAt(OffsetDateTime.now());
             blogRepository.save(blog);
 
-            log.info("Ingested blog '{}': fetched={}, saved={}, skippedDuplicates={}",
-                    blog.getName(), fetched.get(), saved.get(), skipped.get());
-            return new IngestionResult(blog.getId(), blog.getName(), fetched.get(), saved.get(), skipped.get(), null);
+            log.info("Ingested blog '{}': fetched={}, saved={}, skippedDuplicates={}, failedPosts={}",
+                    blog.getName(), fetched.get(), saved.get(), skipped.get(), failedPosts.get());
+            return new IngestionResult(
+                    blog.getId(), blog.getName(), fetched.get(), saved.get(), skipped.get(), failedPosts.get(), null);
         } catch (Exception e) {
             log.error("Ingestion failed for blog '{}': {}", blog.getName(), e.getMessage(), e);
-            return new IngestionResult(blog.getId(), blog.getName(), 0, 0, 0, e.getMessage());
+            return new IngestionResult(blog.getId(), blog.getName(), 0, 0, 0, 0, e.getMessage());
         }
     }
 
     private void persistNewPost(Blog blog, RawPost raw) {
-        Post post = new Post();
-        post.setBlog(blog);
-        post.setTitle(raw.title());
-        post.setSlug(generateUniqueSlug(raw.title()));
-        post.setCanonicalUrl(raw.canonicalUrl());
-        post.setWaybackUrl(UrlNormalizer.isHttpUrl(raw.waybackUrl()) ? raw.waybackUrl().trim() : null);
-        Author resolvedAuthor = authorResolutionService.resolveForPost(raw.author(), blog);
-        post.setAuthorEntity(resolvedAuthor);
-        if (resolvedAuthor != null) {
-            post.setAuthor(resolvedAuthor.getDisplayName());
-        } else if (raw.author() != null && !contentExtractor.isGenericAuthor(raw.author())) {
-            post.setAuthor(raw.author());
-        } else {
-            post.setAuthor(null);
-        }
-        String coverImage = raw.coverImageUrl();
-        post.setCoverImageUrl((UrlNormalizer.isHttpUrl(coverImage) || UrlNormalizer.isSafeLocalPath(coverImage))
-                ? coverImage.trim()
-                : null);
-        post.setPublishedAt(raw.publishedAt());
-        post.setExcerpt(raw.excerpt());
-        post.setRawText(raw.rawText());
-        post.setWordCount(raw.wordCount());
-        post.setTags(raw.tags() != null && !raw.tags().isEmpty() ? raw.tags().toArray(String[]::new) : null);
+        PersistedPost persisted = transactionTemplate.execute(status -> {
+            Post post = new Post();
+            post.setBlog(blog);
+            post.setTitle(raw.title());
+            post.setSlug(generateUniqueSlug(raw.title()));
+            post.setCanonicalUrl(raw.canonicalUrl());
+            post.setWaybackUrl(UrlNormalizer.isHttpUrl(raw.waybackUrl()) ? raw.waybackUrl().trim() : null);
+            Author resolvedAuthor = authorResolutionService.resolveForPost(raw.author(), blog);
+            post.setAuthorEntity(resolvedAuthor);
+            if (resolvedAuthor != null) {
+                post.setAuthor(resolvedAuthor.getDisplayName());
+            } else if (raw.author() != null && !contentExtractor.isGenericAuthor(raw.author())) {
+                post.setAuthor(raw.author());
+            } else {
+                post.setAuthor(null);
+            }
+            String coverImage = raw.coverImageUrl();
+            post.setCoverImageUrl((UrlNormalizer.isHttpUrl(coverImage) || UrlNormalizer.isSafeLocalPath(coverImage))
+                    ? coverImage.trim()
+                    : null);
+            post.setPublishedAt(raw.publishedAt());
+            post.setExcerpt(raw.excerpt());
+            post.setRawText(raw.rawText());
+            post.setWordCount(raw.wordCount());
+            post.setTags(raw.tags() != null && !raw.tags().isEmpty() ? raw.tags().toArray(String[]::new) : null);
 
-        if (!blog.isRequiresTriage()) {
-            post.setCurationStatus(CurationStatus.PUBLISHED);
-            post.setFlaggedForReview(false);
-            post.setReviewReason(null);
-        } else {
-            NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
-                    raw.title(), raw.bodyMarkdown(), raw.rawText(), raw.wordCount(), raw.tags());
-            post.setFlaggedForReview(eval.flaggedForReview());
-            post.setReviewReason(eval.reason());
-            // Auto-publish if NOT deemed unworthy; hold flagged posts in PENDING triage
-            post.setCurationStatus(eval.flaggedForReview() ? CurationStatus.PENDING : CurationStatus.PUBLISHED);
-        }
+            if (!blog.isRequiresTriage()) {
+                post.setCurationStatus(CurationStatus.PUBLISHED);
+                post.setFlaggedForReview(false);
+                post.setReviewReason(null);
+            } else {
+                NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                        raw.title(), raw.bodyMarkdown(), raw.rawText(), raw.wordCount(), raw.tags());
+                post.setFlaggedForReview(eval.flaggedForReview());
+                post.setReviewReason(eval.reason());
+                // Auto-publish if NOT deemed unworthy; hold flagged posts in PENDING triage
+                post.setCurationStatus(eval.flaggedForReview() ? CurationStatus.PENDING : CurationStatus.PUBLISHED);
+            }
 
-        Post savedPost = postRepository.save(post);
-        topicService.classifyAndSave(savedPost, false);
+            Post savedPost = postRepository.save(post);
+            topicService.classifyAndSave(savedPost, false);
 
-        ArchivedBody savedBody = null;
-        boolean shouldMirror = raw.waybackUrl() != null || blog.shouldMirrorLocally(raw.publishedAt());
-        if (shouldMirror
-                && raw.bodyMarkdown() != null
-                && !raw.bodyMarkdown().isBlank()) {
-            ArchivedBody body = new ArchivedBody();
-            body.setPost(savedPost);
-            body.setBodyMarkdown(raw.bodyMarkdown());
-            body.setWaybackTimestamp(raw.waybackTimestamp());
-            savedBody = archivedBodyRepository.save(body);
-        }
+            ArchivedBody savedBody = null;
+            boolean shouldMirror = raw.waybackUrl() != null || blog.shouldMirrorLocally(raw.publishedAt());
+            if (shouldMirror
+                    && raw.bodyMarkdown() != null
+                    && !raw.bodyMarkdown().isBlank()) {
+                ArchivedBody body = new ArchivedBody();
+                body.setPost(savedPost);
+                body.setBodyMarkdown(raw.bodyMarkdown());
+                body.setWaybackTimestamp(raw.waybackTimestamp());
+                savedBody = archivedBodyRepository.save(body);
+            }
 
-        if (shouldMirror) {
+            return new PersistedPost(savedPost, savedBody, shouldMirror);
+        });
+
+        // Media preservation performs outbound HTTP downloads and stays strictly outside the DB transaction.
+        if (persisted != null && persisted.shouldMirror()) {
             try {
-                mediaPreservationService.preserveMediaForPost(savedPost, savedBody);
+                mediaPreservationService.preserveMediaForPost(persisted.post(), persisted.archivedBody());
             } catch (Exception e) {
                 log.warn("Media preservation failed for post '{}' ({}): {}",
-                        savedPost.getTitle(), savedPost.getId(), e.getMessage());
+                        persisted.post().getTitle(), persisted.post().getId(), e.getMessage());
             }
         }
+    }
+
+    private record PersistedPost(Post post, ArchivedBody archivedBody, boolean shouldMirror) {
     }
 
     private String generateUniqueSlug(String title) {

@@ -15,22 +15,31 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * HTTP client wrapper enforcing per-hop SSRF validation, bounded stream reads,
- * standard User-Agent, UTF-8 decoding, and polite retry.
+ * capped {@code Retry-After} backoff, Archive.org circuit breaking, and clean shutdown.
  */
 @Component
-public class IngestionHttpClient {
+public class IngestionHttpClient implements AutoCloseable {
 
     public static final int MAX_REDIRECTS = 5;
     public static final long MAX_TEXT_BYTES = 5L * 1024L * 1024L;
+    static final long DEFAULT_RETRY_DELAY_MS = 2000L;
+    static final long MAX_RETRY_AFTER_MS = 15_000L;
+    static final int ARCHIVE_FAILURE_THRESHOLD = 5;
+    static final long ARCHIVE_COOLDOWN_MS = 60_000L;
 
     private static final Logger log = LoggerFactory.getLogger(IngestionHttpClient.class);
     private static final Pattern CHARSET_PATTERN = Pattern.compile("charset=([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
@@ -41,9 +50,18 @@ public class IngestionHttpClient {
         void validate(URI uri) throws IOException;
     }
 
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
+
     private final HttpClient httpClient;
     private final IngestionProperties properties;
     private final UriValidator uriValidator;
+    private final Clock clock;
+    private final Sleeper sleeper;
+    private final AtomicInteger archiveConsecutiveFailures = new AtomicInteger(0);
+    private final AtomicLong archiveCircuitOpenUntilMs = new AtomicLong(0L);
 
     @Autowired
     public IngestionHttpClient(IngestionProperties properties) {
@@ -52,13 +70,30 @@ public class IngestionHttpClient {
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .connectTimeout(Duration.ofSeconds(20))
                         .build(),
-                OutboundUrlGuard::validateUri);
+                OutboundUrlGuard::validateUri,
+                Clock.systemUTC(),
+                Thread::sleep);
     }
 
     IngestionHttpClient(IngestionProperties properties, HttpClient httpClient, UriValidator uriValidator) {
+        this(properties, httpClient, uriValidator, Clock.systemUTC(), Thread::sleep);
+    }
+
+    IngestionHttpClient(IngestionProperties properties,
+                        HttpClient httpClient,
+                        UriValidator uriValidator,
+                        Clock clock,
+                        Sleeper sleeper) {
         this.properties = properties;
         this.httpClient = httpClient;
         this.uriValidator = uriValidator;
+        this.clock = clock;
+        this.sleeper = sleeper;
+    }
+
+    @Override
+    public void close() {
+        httpClient.close();
     }
 
     public String fetchUtf8(String url) throws IOException, InterruptedException {
@@ -108,6 +143,10 @@ public class IngestionHttpClient {
 
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             uriValidator.validate(currentUri);
+            boolean isArchiveHost = isArchiveHost(currentUri);
+            if (isArchiveHost) {
+                checkArchiveCircuitOpen(currentUri);
+            }
 
             HttpRequest request = HttpRequest.newBuilder(currentUri)
                     .timeout(Duration.ofSeconds(boundedTimeout))
@@ -117,7 +156,7 @@ public class IngestionHttpClient {
                     .GET()
                     .build();
 
-            HttpResponse<InputStream> response = sendHopWithRetry(request, currentUri.toString());
+            HttpResponse<InputStream> response = sendHopWithRetry(request, currentUri.toString(), isArchiveHost);
             int status = response.statusCode();
 
             if (isRedirect(status)) {
@@ -183,6 +222,67 @@ public class IngestionHttpClient {
         return out.toByteArray();
     }
 
+    static long parseRetryAfterMillis(Optional<String> retryAfterHeader, long defaultMs, long maxMs, Clock clock) {
+        if (retryAfterHeader == null || retryAfterHeader.isEmpty()) {
+            return defaultMs;
+        }
+        String raw = retryAfterHeader.get().trim();
+        if (raw.isEmpty()) {
+            return defaultMs;
+        }
+        try {
+            long seconds = Long.parseLong(raw);
+            if (seconds <= 0) {
+                return 0L;
+            }
+            long millis = seconds > maxMs / 1000L ? maxMs : seconds * 1000L;
+            return Math.min(maxMs, millis);
+        } catch (NumberFormatException ignored) {
+        }
+        try {
+            ZonedDateTime target = ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME);
+            long diff = target.toInstant().toEpochMilli() - clock.millis();
+            if (diff <= 0) {
+                return 0L;
+            }
+            return Math.min(maxMs, diff);
+        } catch (Exception ignored) {
+            return defaultMs;
+        }
+    }
+
+    private static boolean isArchiveHost(URI uri) {
+        if (uri == null || uri.getHost() == null) {
+            return false;
+        }
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        return host.equals("archive.org") || host.endsWith(".archive.org");
+    }
+
+    private void checkArchiveCircuitOpen(URI uri) throws IOException {
+        long openUntil = archiveCircuitOpenUntilMs.get();
+        long now = clock.millis();
+        if (openUntil > now) {
+            throw new IOException("Archive.org circuit breaker open for "
+                    + ((openUntil - now + 999) / 1000) + "s; skipping " + uri);
+        }
+    }
+
+    private void recordArchiveSuccess() {
+        archiveConsecutiveFailures.set(0);
+        archiveCircuitOpenUntilMs.set(0L);
+    }
+
+    private void recordArchiveFailure() {
+        int failures = archiveConsecutiveFailures.incrementAndGet();
+        if (failures >= ARCHIVE_FAILURE_THRESHOLD) {
+            long until = clock.millis() + ARCHIVE_COOLDOWN_MS;
+            archiveCircuitOpenUntilMs.set(until);
+            log.warn("Archive.org circuit breaker opened after {} consecutive upstream failures (cooldown {}s)",
+                    failures, ARCHIVE_COOLDOWN_MS / 1000L);
+        }
+    }
+
     private static boolean isRedirect(int status) {
         return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     }
@@ -214,24 +314,42 @@ public class IngestionHttpClient {
     public record DownloadedBytes(byte[] bytes, String contentType) {
     }
 
-    private HttpResponse<InputStream> sendHopWithRetry(HttpRequest request, String url) throws IOException, InterruptedException {
+    private HttpResponse<InputStream> sendHopWithRetry(HttpRequest request,
+                                                       String url,
+                                                       boolean isArchiveHost) throws IOException, InterruptedException {
         IOException lastException = null;
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
                 HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 int status = response.statusCode();
                 if ((status == 429 || status == 503 || status == 504) && attempt < 2) {
+                    long delayMs = parseRetryAfterMillis(
+                            response.headers().firstValue("Retry-After"),
+                            DEFAULT_RETRY_DELAY_MS,
+                            MAX_RETRY_AFTER_MS,
+                            clock);
                     closeQuietly(response.body());
-                    log.warn("Received HTTP {} for {}, retrying after brief pause", status, url);
-                    Thread.sleep(2000L);
+                    log.warn("Received HTTP {} for {}, retrying after {}ms", status, url, delayMs);
+                    if (delayMs > 0) {
+                        sleeper.sleep(delayMs);
+                    }
                     continue;
+                }
+                if (isArchiveHost) {
+                    if (status == 503 || status == 504) {
+                        recordArchiveFailure();
+                    } else if (status != 429 && status < 500) {
+                        recordArchiveSuccess();
+                    }
                 }
                 return response;
             } catch (IOException e) {
                 lastException = e;
                 if (attempt < 2) {
                     log.warn("Transient error fetching {}: {}, retrying once", url, e.getMessage());
-                    Thread.sleep(1500L);
+                    sleeper.sleep(1500L);
+                } else if (isArchiveHost) {
+                    recordArchiveFailure();
                 }
             }
         }
