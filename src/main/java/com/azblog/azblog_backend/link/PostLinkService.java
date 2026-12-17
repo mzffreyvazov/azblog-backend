@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.link;
 
 import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import com.azblog.azblog_backend.media.WaybackUrlResolver;
+import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.LinkRewrite;
 import com.azblog.azblog_backend.post.MarkdownRendererService;
@@ -128,21 +129,30 @@ public class PostLinkService {
         return new ArrayList<>(byKey.values());
     }
 
+    private static final int BODY_BATCH_SIZE = 200;
+
     /** Re-resolves links for every mirrored body. Safe to run repeatedly (e.g. after onboarding new blogs). */
     public ResolveSummary resolveAll() {
         LinkIndex index = buildIndex();
+        List<Long> allPostIds = linkRepository.findPostIdsWithArchivedBody();
         int posts = 0;
         int links = 0;
         int internal = 0;
-        for (Long postId : linkRepository.findPostIdsWithArchivedBody()) {
-            String markdown = archivedBodyRepository.findById(postId)
-                    .map(b -> b.getBodyMarkdown()).orElse(null);
-            List<PostLinkRepository.ResolvedLink> resolved = resolveBody(postId, markdown, index);
-            linkRepository.replaceLinks(postId, resolved);
-            posts++;
-            links += resolved.size();
-            internal += (int) resolved.stream()
-                    .filter(l -> l.targetPostId() != null || l.targetBlogId() != null).count();
+        for (int start = 0; start < allPostIds.size(); start += BODY_BATCH_SIZE) {
+            List<Long> chunk = allPostIds.subList(start, Math.min(start + BODY_BATCH_SIZE, allPostIds.size()));
+            Map<Long, String> markdownByPostId = new HashMap<>(chunk.size() * 2);
+            for (ArchivedBody body : archivedBodyRepository.findAllById(chunk)) {
+                markdownByPostId.put(body.getPostId(), body.getBodyMarkdown());
+            }
+            for (Long postId : chunk) {
+                String markdown = markdownByPostId.get(postId);
+                List<PostLinkRepository.ResolvedLink> resolved = resolveBody(postId, markdown, index);
+                linkRepository.replaceLinks(postId, resolved);
+                posts++;
+                links += resolved.size();
+                internal += (int) resolved.stream()
+                        .filter(l -> l.targetPostId() != null || l.targetBlogId() != null).count();
+            }
         }
         log.info("Cross-link resolution: {} posts, {} links, {} internal", posts, links, internal);
         return new ResolveSummary(posts, links, internal);

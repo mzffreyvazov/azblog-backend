@@ -1,15 +1,23 @@
 package com.azblog.azblog_backend.security;
 
+import jakarta.validation.constraints.Min;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
+@Validated
 @ConfigurationProperties(prefix = "azblog.security.rate-limit")
 public class RateLimitProperties {
 
     private boolean enabled = true;
+    @Min(1)
     private int loginPerMinute = 5;
+    @Min(1)
     private int searchApiPerMinute = 30;
+    @Min(1)
     private int publicPerMinute = 150;
+    @Min(1)
     private int mediaPerMinute = 300;
+    @Min(100)
     private int maxTrackedKeys = 10_000;
 
     public boolean isEnabled() {

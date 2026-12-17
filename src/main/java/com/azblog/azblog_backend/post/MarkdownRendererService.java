@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.post;
 
 import com.azblog.azblog_backend.media.MediaUrlResolver;
 import com.azblog.azblog_backend.media.VideoEmbed;
+import com.azblog.azblog_backend.text.HtmlEmphasisNormalizer;
 import com.vladsch.flexmark.ext.autolink.AutolinkExtension;
 import com.vladsch.flexmark.ext.tables.TablesExtension;
 import com.vladsch.flexmark.html.HtmlRenderer;
@@ -25,9 +26,6 @@ import java.util.regex.Pattern;
 @Service
 public class MarkdownRendererService {
 
-    private static final int MIN_EMPHASIS_NORMALIZE_CHARS = 120;
-    private static final double BOLD_UNWRAP_RATIO = 0.70;
-    private static final double ITALIC_UNWRAP_RATIO = 0.85;
     private static final Pattern GALLERY_ATTR_LINE = Pattern.compile("(?m)^[ \\t]*\\{#gallery-[^}]+\\}[ \\t]*$");
     private static final Pattern VIDEO_DIRECTIVE_LINE = Pattern.compile(
             "(?m)^[ \\t]*::video\\[(youtube|vimeo|dailymotion)]\\(([A-Za-z0-9_-]{5,12})\\)[ \\t]*$"
@@ -35,7 +33,6 @@ public class MarkdownRendererService {
     private static final Pattern VIDEO_RENDER_TOKEN = Pattern.compile(
             "^AZBLOGVIDEOSTART(youtube|vimeo|dailymotion)Z([A-Za-z0-9_-]{5,12})ZAZBLOGVIDEOEND$"
     );
-    private static final Set<String> HEADING_TAGS = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
 
     private static final Safelist READER_SAFELIST = Safelist.relaxed()
             .addTags("hr", "figure", "figcaption")
@@ -137,7 +134,7 @@ public class MarkdownRendererService {
             img.attr("decoding", "async");
         }
 
-        normalizeExcessiveEmphasis(doc);
+        HtmlEmphasisNormalizer.normalizeExcessiveEmphasis(doc);
 
         for (Element p : doc.select("p")) {
             if (p.children().isEmpty() && p.text().trim().isEmpty()) {
@@ -315,65 +312,5 @@ public class MarkdownRendererService {
         return VideoEmbed.Provider.fromKey(m.group(1))
                 .filter(p -> VideoEmbed.isValidId(p, m.group(2)))
                 .map(p -> new VideoEmbed(p, m.group(2)));
-    }
-
-    private void normalizeExcessiveEmphasis(Document doc) {
-        int totalChars = nonWhitespaceLength(doc.body().text());
-        if (totalChars < MIN_EMPHASIS_NORMALIZE_CHARS) {
-            return;
-        }
-
-        int boldChars = 0;
-        for (Element el : doc.select("strong, b")) {
-            if (hasAncestorTag(el, Set.of("strong", "b")) || hasAncestorTag(el, HEADING_TAGS)) {
-                continue;
-            }
-            boldChars += nonWhitespaceLength(el.text());
-        }
-        if ((double) boldChars / totalChars >= BOLD_UNWRAP_RATIO) {
-            for (Element el : doc.select("strong, b")) {
-                if (!hasAncestorTag(el, HEADING_TAGS)) {
-                    el.unwrap();
-                }
-            }
-        }
-
-        int italicChars = 0;
-        Set<String> italicExemptParents = Set.of("h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption");
-        for (Element el : doc.select("em, i")) {
-            if (hasAncestorTag(el, Set.of("em", "i")) || hasAncestorTag(el, italicExemptParents)) {
-                continue;
-            }
-            italicChars += nonWhitespaceLength(el.text());
-        }
-        if ((double) italicChars / totalChars >= ITALIC_UNWRAP_RATIO) {
-            for (Element el : doc.select("em, i")) {
-                if (!hasAncestorTag(el, italicExemptParents)) {
-                    el.unwrap();
-                }
-            }
-        }
-    }
-
-    private boolean hasAncestorTag(Element el, Set<String> tagNames) {
-        for (Element parent : el.parents()) {
-            if (tagNames.contains(parent.tagName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private int nonWhitespaceLength(String text) {
-        if (text == null || text.isEmpty()) {
-            return 0;
-        }
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (!Character.isWhitespace(text.charAt(i))) {
-                count++;
-            }
-        }
-        return count;
     }
 }

@@ -2,8 +2,7 @@ package com.azblog.azblog_backend.author;
 
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.SlugGenerator;
-import com.azblog.azblog_backend.ingestion.ContentExtractor;
-import com.azblog.azblog_backend.topic.TopicClassifier;
+import com.azblog.azblog_backend.text.AzTextNormalizer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,18 +20,18 @@ import java.util.Set;
 public class AuthorResolutionService {
 
     private final AuthorRepository authorRepository;
-    private final ContentExtractor contentExtractor;
+    private final AuthorNameNormalizer authorNameNormalizer;
 
     public AuthorResolutionService(AuthorRepository authorRepository,
-                                   ContentExtractor contentExtractor) {
+                                   AuthorNameNormalizer authorNameNormalizer) {
         this.authorRepository = authorRepository;
-        this.contentExtractor = contentExtractor;
+        this.authorNameNormalizer = authorNameNormalizer;
     }
 
     @Transactional
     public Author resolveOrCreate(String rawName) {
-        String normalized = contentExtractor.normalizeAuthor(rawName);
-        if (normalized.isBlank() || contentExtractor.isGenericAuthor(normalized)) {
+        String normalized = authorNameNormalizer.normalizeAuthor(rawName);
+        if (normalized.isBlank() || authorNameNormalizer.isGenericAuthor(normalized)) {
             return null;
         }
 
@@ -59,8 +58,8 @@ public class AuthorResolutionService {
     public Author resolveForPost(String rawPostAuthor, Blog blog) {
         String blogAuthor = blog != null ? blog.getAuthor() : null;
         Author managedDefaultAuthor = resolveManagedDefaultAuthor(blog);
-        String canonical = contentExtractor.resolveCanonicalAuthor(rawPostAuthor, blogAuthor);
-        if (canonical.isBlank() || contentExtractor.isGenericAuthor(canonical)) {
+        String canonical = authorNameNormalizer.resolveCanonicalAuthor(rawPostAuthor, blogAuthor);
+        if (canonical.isBlank() || authorNameNormalizer.isGenericAuthor(canonical)) {
             return managedDefaultAuthor;
         }
         if (managedDefaultAuthor != null && matchesAuthor(canonical, managedDefaultAuthor)) {
@@ -94,8 +93,8 @@ public class AuthorResolutionService {
     }
 
     private Optional<Author> findMatchingAuthor(String candidate, List<Author> existingAuthors) {
-        String normCandidate = TopicClassifier.azNormalize(candidate).trim();
-        String keyCandidate = contentExtractor.authorMatchKey(candidate);
+        String normCandidate = AzTextNormalizer.azNormalize(candidate).trim();
+        String keyCandidate = authorNameNormalizer.authorMatchKey(candidate);
         boolean multiWordCandidate = hasMultipleWords(candidate);
 
         for (Author author : existingAuthors) {
@@ -108,8 +107,8 @@ public class AuthorResolutionService {
 
     private boolean matchesAuthor(String candidate, Author author) {
         return matchesCandidate(
-                TopicClassifier.azNormalize(candidate).trim(),
-                contentExtractor.authorMatchKey(candidate),
+                AzTextNormalizer.azNormalize(candidate).trim(),
+                authorNameNormalizer.authorMatchKey(candidate),
                 hasMultipleWords(candidate),
                 author
         );
@@ -122,12 +121,12 @@ public class AuthorResolutionService {
         if (normCandidate.isEmpty()) {
             return false;
         }
-        String normDisplay = TopicClassifier.azNormalize(author.getDisplayName()).trim();
+        String normDisplay = AzTextNormalizer.azNormalize(author.getDisplayName()).trim();
         if (normCandidate.equals(normDisplay)) {
             return true;
         }
         if (multiWordCandidate && hasMultipleWords(author.getDisplayName())) {
-            String keyDisplay = contentExtractor.authorMatchKey(author.getDisplayName());
+            String keyDisplay = authorNameNormalizer.authorMatchKey(author.getDisplayName());
             if (!keyCandidate.isEmpty() && keyCandidate.equals(keyDisplay)) {
                 return true;
             }
@@ -136,12 +135,12 @@ public class AuthorResolutionService {
             if (alias == null || alias.isBlank()) {
                 continue;
             }
-            String normAlias = TopicClassifier.azNormalize(alias).trim();
+            String normAlias = AzTextNormalizer.azNormalize(alias).trim();
             if (normCandidate.equals(normAlias)) {
                 return true;
             }
             if (multiWordCandidate && hasMultipleWords(alias)) {
-                String keyAlias = contentExtractor.authorMatchKey(alias);
+                String keyAlias = authorNameNormalizer.authorMatchKey(alias);
                 if (!keyCandidate.isEmpty() && keyCandidate.equals(keyAlias)) {
                     return true;
                 }

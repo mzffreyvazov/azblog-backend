@@ -2,8 +2,6 @@ package com.azblog.azblog_backend.post;
 
 import com.azblog.azblog_backend.author.Author;
 import com.azblog.azblog_backend.blog.Blog;
-import com.azblog.azblog_backend.blog.HostingMode;
-import com.azblog.azblog_backend.topic.Topic;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,7 +13,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -91,12 +88,6 @@ public class Post {
     /** When the post was approved for public display; drives feed freshness. */
     @Column(name = "curated_at")
     private OffsetDateTime curatedAt;
-
-    @Transient
-    private HostingMode effectiveHostingMode;
-
-    @Transient
-    private List<Topic> canonicalTopics = List.of();
 
     public Long getId() {
         return id;
@@ -254,39 +245,6 @@ public class Post {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
-    }
-
-    public HostingMode getEffectiveHostingMode() {
-        if (effectiveHostingMode != null) {
-            return effectiveHostingMode;
-        }
-        return blog != null && blog.getHostingMode() != null
-                ? blog.getHostingMode()
-                : HostingMode.EXTERNAL_LINK;
-    }
-
-    public void setEffectiveHostingMode(HostingMode effectiveHostingMode) {
-        this.effectiveHostingMode = effectiveHostingMode;
-    }
-
-    public List<Topic> getCanonicalTopics() {
-        return canonicalTopics == null ? List.of() : canonicalTopics;
-    }
-
-    public void setCanonicalTopics(List<Topic> canonicalTopics) {
-        this.canonicalTopics = canonicalTopics == null ? List.of() : canonicalTopics;
-    }
-
-    public boolean hasCanonicalTopic(String slug) {
-        if (slug == null || canonicalTopics == null) {
-            return false;
-        }
-        for (Topic topic : canonicalTopics) {
-            if (slug.equals(topic.getSlug())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public OffsetDateTime getEffectivePublishedAt() {

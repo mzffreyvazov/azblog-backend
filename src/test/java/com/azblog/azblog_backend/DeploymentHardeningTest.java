@@ -5,7 +5,7 @@ import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
-import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostCardView;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.security.SecurityProperties;
@@ -224,14 +224,14 @@ class DeploymentHardeningTest {
 
     @Test
     void openGraphTwitterAndRobotsMetaTagsRenderProperly() throws Exception {
-        Post archivedPost = postService.getPublicFeedPage(
+        PostCardView archivedPost = postService.getPublicFeedPage(
                         new FeedFilter(HostingMode.ARCHIVED_MIRROR, "eli-novruzov", null, null, null), 1, 1)
                 .posts().get(0);
 
         HttpClient client = HttpClient.newHttpClient();
 
         HttpResponse<String> postResp = client.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/posts/" + archivedPost.getId()))
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/posts/" + archivedPost.id()))
                         .header("X-Forwarded-Proto", "https")
                         .header("X-Forwarded-Host", "azblog.az")
                         .GET()
@@ -240,12 +240,12 @@ class DeploymentHardeningTest {
         assertThat(postResp.statusCode()).isEqualTo(200);
         assertThat(postResp.body())
                 .contains("<link rel=\"canonical\"")
-                .contains("href=\"https://azblog.az/posts/" + archivedPost.getId() + "\"")
+                .contains("href=\"https://azblog.az/posts/" + archivedPost.id() + "\"")
                 .contains("<meta property=\"og:type\"")
                 .contains("content=\"article\"")
                 .contains("<meta property=\"og:site_name\" content=\"azblog\">")
                 .contains("<meta property=\"og:url\"")
-                .contains("content=\"https://azblog.az/posts/" + archivedPost.getId() + "\"")
+                .contains("content=\"https://azblog.az/posts/" + archivedPost.id() + "\"")
                 .contains("<meta property=\"og:image\"")
                 .contains("content=\"https://azblog.az/")
                 .contains("<meta property=\"article:author\"")

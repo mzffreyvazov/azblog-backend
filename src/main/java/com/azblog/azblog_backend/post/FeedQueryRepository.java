@@ -1,19 +1,27 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.blog.ActivityStatus;
 import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.cache.CacheConfig;
-import com.azblog.azblog_backend.topic.TopicClassifier;
+import com.azblog.azblog_backend.text.AzTextNormalizer;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -95,7 +103,7 @@ public class FeedQueryRepository {
         if (filter.authorFilter() != null && !filter.authorFilter().isBlank()) {
             String cleanAuthor = filter.authorFilter().trim();
             params.addValue("authorFilter", cleanAuthor);
-            params.addValue("authorNorm", TopicClassifier.azNormalize(cleanAuthor));
+            params.addValue("authorNorm", AzTextNormalizer.azNormalize(cleanAuthor));
             fromWhere.append(" AND (a.slug = LOWER(:authorFilter)")
                     .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") = :authorNorm")
                     .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) = :authorNorm)")
@@ -103,7 +111,7 @@ public class FeedQueryRepository {
         }
 
         String rawQuery = filter.query() != null ? filter.query().trim() : "";
-        String normQuery = TopicClassifier.azNormalize(rawQuery).trim();
+        String normQuery = AzTextNormalizer.azNormalize(rawQuery).trim();
         boolean hasQuery = !normQuery.isEmpty();
         boolean allowFuzzy = normQuery.length() >= 3;
         String prefixTsQuery = hasQuery ? buildPrefixTsQuery(normQuery) : "";
@@ -189,7 +197,7 @@ public class FeedQueryRepository {
      * prefix query ({@code token1:* & token2:*}), stripping non-alphanumeric punctuation.
      */
     public static String buildPrefixTsQuery(String rawOrNormalizedQuery) {
-        String normalized = TopicClassifier.azNormalize(rawOrNormalizedQuery);
+        String normalized = AzTextNormalizer.azNormalize(rawOrNormalizedQuery);
         if (normalized.isEmpty()) {
             return "";
         }
@@ -249,6 +257,218 @@ public class FeedQueryRepository {
         return value.replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_");
+    }
+
+    /**
+     * Fetches lightweight post + blog + author + archive-existence columns for card and triage lists
+     * without selecting {@code posts.raw_text}.
+     */
+    public List<PostProjectionRow> findPostProjectionsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        String sql = """
+                SELECT p.id AS post_id,
+                       p.title AS title,
+                       p.canonical_url AS canonical_url,
+                       p.wayback_url AS wayback_url,
+                       p.author AS raw_author,
+                       p.cover_image_url AS cover_image_url,
+                       p.published_at AS published_at,
+                       p.created_at AS created_at,
+                       p.excerpt AS excerpt,
+                       p.curator_note AS curator_note,
+                       p.word_count AS word_count,
+                       p.curation_status AS curation_status,
+                       p.flagged_for_review AS flagged_for_review,
+                       p.review_reason AS review_reason,
+                       b.id AS blog_id,
+                       b.slug AS blog_slug,
+                       b.name AS blog_name,
+                       b.base_url AS blog_base_url,
+                       b.hosting_mode AS blog_hosting_mode,
+                       b.activity_status AS blog_activity_status,
+                       b.author AS blog_author,
+                       b.mirror_before_date AS blog_mirror_before_date,
+                       a.display_name AS author_display_name,
+                       a.slug AS author_slug,
+                       (ab.post_id IS NOT NULL) AS has_archived_body
+                FROM posts p
+                JOIN blogs b ON b.id = p.blog_id
+                LEFT JOIN authors a ON a.id = p.author_id
+                LEFT JOIN archived_bodies ab ON ab.post_id = p.id
+                WHERE p.id IN (:ids)
+                """;
+        return jdbc.query(sql, new MapSqlParameterSource("ids", ids), (rs, i) -> mapPostProjection(rs));
+    }
+
+    /**
+     * Fetches reader-route fields for one post in a single query without loading full {@code posts.raw_text}.
+     */
+    public Optional<PostReaderProjectionRow> findPostReaderProjectionById(Long postId) {
+        if (postId == null) {
+            return Optional.empty();
+        }
+        String sql = """
+                SELECT p.id AS post_id,
+                       p.title AS title,
+                       p.canonical_url AS canonical_url,
+                       p.wayback_url AS wayback_url,
+                       p.author AS raw_author,
+                       p.cover_image_url AS cover_image_url,
+                       p.published_at AS published_at,
+                       p.created_at AS created_at,
+                       p.excerpt AS excerpt,
+                       COALESCE(NULLIF(TRIM(p.excerpt), ''), LEFT(COALESCE(p.raw_text, ''), 400)) AS description_snippet,
+                       p.curator_note AS curator_note,
+                       p.word_count AS word_count,
+                       p.tags AS tags,
+                       p.curation_status AS curation_status,
+                       p.flagged_for_review AS flagged_for_review,
+                       p.review_reason AS review_reason,
+                       b.id AS blog_id,
+                       b.slug AS blog_slug,
+                       b.name AS blog_name,
+                       b.base_url AS blog_base_url,
+                       b.hosting_mode AS blog_hosting_mode,
+                       b.activity_status AS blog_activity_status,
+                       b.author AS blog_author,
+                       b.mirror_before_date AS blog_mirror_before_date,
+                       a.display_name AS author_display_name,
+                       a.slug AS author_slug,
+                       (ab.post_id IS NOT NULL) AS has_archived_body,
+                       ab.body_markdown AS body_markdown,
+                       ab.wayback_timestamp AS wayback_timestamp
+                FROM posts p
+                JOIN blogs b ON b.id = p.blog_id
+                LEFT JOIN authors a ON a.id = p.author_id
+                LEFT JOIN archived_bodies ab ON ab.post_id = p.id
+                WHERE p.id = :id
+                """;
+        List<PostReaderProjectionRow> rows = jdbc.query(
+                sql,
+                new MapSqlParameterSource("id", postId),
+                (rs, i) -> new PostReaderProjectionRow(
+                        mapPostProjection(rs),
+                        rs.getString("description_snippet"),
+                        readStringArray(rs.getArray("tags")),
+                        rs.getString("body_markdown"),
+                        rs.getString("wayback_timestamp")
+                )
+        );
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    private static PostProjectionRow mapPostProjection(ResultSet rs) throws SQLException {
+        return new PostProjectionRow(
+                rs.getLong("post_id"),
+                rs.getString("title"),
+                rs.getString("canonical_url"),
+                rs.getString("wayback_url"),
+                rs.getString("raw_author"),
+                rs.getString("cover_image_url"),
+                rs.getObject("published_at", OffsetDateTime.class),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getString("excerpt"),
+                rs.getString("curator_note"),
+                (Integer) rs.getObject("word_count"),
+                CurationStatus.valueOf(rs.getString("curation_status")),
+                rs.getBoolean("flagged_for_review"),
+                rs.getString("review_reason"),
+                new BlogRef(
+                        rs.getLong("blog_id"),
+                        rs.getString("blog_slug"),
+                        rs.getString("blog_name"),
+                        rs.getString("blog_base_url"),
+                        HostingMode.valueOf(rs.getString("blog_hosting_mode")),
+                        ActivityStatus.valueOf(rs.getString("blog_activity_status"))
+                ),
+                rs.getString("blog_author"),
+                rs.getObject("blog_mirror_before_date", LocalDate.class),
+                rs.getString("author_display_name"),
+                rs.getString("author_slug"),
+                rs.getBoolean("has_archived_body")
+        );
+    }
+
+    private static List<String> readStringArray(Array sqlArray) throws SQLException {
+        if (sqlArray == null) {
+            return List.of();
+        }
+        Object raw = sqlArray.getArray();
+        if (raw instanceof String[] strings) {
+            return Arrays.stream(strings).filter(Objects::nonNull).toList();
+        }
+        if (raw instanceof Object[] objs) {
+            return Arrays.stream(objs).filter(Objects::nonNull).map(Object::toString).toList();
+        }
+        return List.of();
+    }
+
+    public record PostProjectionRow(
+            Long id,
+            String title,
+            String canonicalUrl,
+            String waybackUrl,
+            String rawAuthor,
+            String coverImageUrl,
+            OffsetDateTime publishedAt,
+            OffsetDateTime createdAt,
+            String excerpt,
+            String curatorNote,
+            Integer wordCount,
+            CurationStatus curationStatus,
+            boolean flaggedForReview,
+            String reviewReason,
+            BlogRef blog,
+            String blogAuthor,
+            LocalDate blogMirrorBeforeDate,
+            String authorDisplayName,
+            String authorSlug,
+            boolean hasArchivedBody
+    ) {
+
+        public OffsetDateTime effectivePublishedAt() {
+            return publishedAt != null ? publishedAt : createdAt;
+        }
+
+        public String displayAuthor() {
+            if (authorDisplayName != null && !authorDisplayName.isBlank()) {
+                return authorDisplayName;
+            }
+            if (rawAuthor != null && !rawAuthor.isBlank()) {
+                return rawAuthor;
+            }
+            if (blogAuthor != null && !blogAuthor.isBlank()) {
+                return blogAuthor;
+            }
+            return blog != null && blog.name() != null ? blog.name() : "";
+        }
+
+        public boolean hasDistinctAuthor() {
+            String display = displayAuthor();
+            if (display == null || display.isBlank()) {
+                return false;
+            }
+            if (blog == null || blog.name() == null) {
+                return true;
+            }
+            return !display.trim().equalsIgnoreCase(blog.name().trim());
+        }
+
+        public HostingMode effectiveHostingMode() {
+            return PostService.resolveEffectiveHostingMode(
+                    blog.hostingMode(), blogMirrorBeforeDate, publishedAt, waybackUrl, hasArchivedBody);
+        }
+    }
+
+    public record PostReaderProjectionRow(
+            PostProjectionRow post,
+            String descriptionSnippet,
+            List<String> tagList,
+            String bodyMarkdown,
+            String waybackTimestamp
+    ) {
     }
 
     public record PageIdResult(List<Long> postIds, long totalCount, int page, int totalPages) {

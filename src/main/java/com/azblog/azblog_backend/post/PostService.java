@@ -8,11 +8,11 @@ import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.ingestion.UrlNormalizer;
 import com.azblog.azblog_backend.link.PostLinkRepository;
 import com.azblog.azblog_backend.link.PostLinkService;
-import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -40,7 +39,6 @@ public class PostService {
 
     private final PostRepository postRepository;
     private final BlogRepository blogRepository;
-    private final ArchivedBodyRepository archivedBodyRepository;
     private final MarkdownRendererService markdownRendererService;
     private final FeedQueryRepository feedQueryRepository;
     private final AuthorRepository authorRepository;
@@ -50,7 +48,6 @@ public class PostService {
 
     public PostService(PostRepository postRepository,
                        BlogRepository blogRepository,
-                       ArchivedBodyRepository archivedBodyRepository,
                        MarkdownRendererService markdownRendererService,
                        FeedQueryRepository feedQueryRepository,
                        AuthorRepository authorRepository,
@@ -61,32 +58,31 @@ public class PostService {
         this.postLinkRepository = postLinkRepository;
         this.postRepository = postRepository;
         this.blogRepository = blogRepository;
-        this.archivedBodyRepository = archivedBodyRepository;
         this.markdownRendererService = markdownRendererService;
         this.feedQueryRepository = feedQueryRepository;
         this.authorRepository = authorRepository;
         this.topicService = topicService;
     }
 
-    public List<Post> getPublicFeed(HostingMode modeFilter, String sourceSlug, String query) {
+    public List<PostCardView> getPublicFeed(HostingMode modeFilter, String sourceSlug, String query) {
         return getPublicFeed(modeFilter, sourceSlug, null, query);
     }
 
-    public List<Post> getPublicFeed(HostingMode modeFilter, String sourceSlug, String authorFilter, String query) {
+    public List<PostCardView> getPublicFeed(HostingMode modeFilter, String sourceSlug, String authorFilter, String query) {
         FeedFilter filter = new FeedFilter(modeFilter, sourceSlug, null, authorFilter, query);
         return getPublicFeedPage(filter, 1, 10_000).posts();
     }
 
-    public FeedPage getPublicFeedPage(FeedFilter filter, int page) {
+    public FeedPage<PostCardView> getPublicFeedPage(FeedFilter filter, int page) {
         return getPublicFeedPage(filter, page, DEFAULT_PAGE_SIZE);
     }
 
-    public FeedPage getPublicFeedPage(FeedFilter filter, int page, int pageSize) {
+    public FeedPage<PostCardView> getPublicFeedPage(FeedFilter filter, int page, int pageSize) {
         int safeSize = Math.max(1, pageSize);
         FeedQueryRepository.PageIdResult idPage = feedQueryRepository.findPublicFeedPage(filter, page, safeSize);
         List<Long> orderedIds = idPage.postIds();
         if (orderedIds.isEmpty()) {
-            return new FeedPage(
+            return new FeedPage<>(
                     List.of(),
                     idPage.totalCount(),
                     idPage.page(),
@@ -96,16 +92,9 @@ public class PostService {
             );
         }
 
-        Map<Long, Post> byId = postRepository.findAllByIdInWithBlog(orderedIds).stream()
-                .collect(Collectors.toMap(Post::getId, Function.identity()));
-        List<Post> posts = orderedIds.stream()
-                .map(byId::get)
-                .filter(Objects::nonNull)
-                .toList();
+        List<PostCardView> posts = loadPostCardsInOrder(orderedIds, false);
 
-        hydratePostCollections(posts);
-
-        return new FeedPage(
+        return new FeedPage<>(
                 posts,
                 idPage.totalCount(),
                 idPage.page(),
@@ -115,41 +104,56 @@ public class PostService {
         );
     }
 
-    public List<Post> getPublicPostsByIds(List<Long> requestedIds) {
+    public List<PostCardView> getPublicPostsByIds(List<Long> requestedIds) {
         if (requestedIds == null || requestedIds.isEmpty()) {
             return List.of();
         }
         List<Long> uniqueIds = requestedIds.stream()
                 .filter(id -> id != null && id > 0)
                 .distinct()
-                .limit(200)
+                .limit(500)
                 .toList();
         if (uniqueIds.isEmpty()) {
             return List.of();
         }
-        Map<Long, Post> byId = postRepository.findAllByIdInWithBlog(uniqueIds).stream()
-                .filter(p -> p.getCurationStatus() == CurationStatus.PUBLISHED
-                        || p.getCurationStatus() == CurationStatus.FEATURED)
-                .collect(Collectors.toMap(Post::getId, Function.identity()));
-        List<Post> ordered = uniqueIds.stream()
-                .map(byId::get)
-                .filter(Objects::nonNull)
-                .toList();
-        hydratePostCollections(ordered);
-        return ordered;
+        return loadPostCardsInOrder(uniqueIds, true);
     }
 
-    private void hydratePostCollections(List<Post> posts) {
-        if (posts.isEmpty()) {
-            return;
+    private List<PostCardView> loadPostCardsInOrder(List<Long> orderedIds, boolean publicOnly) {
+        Map<Long, FeedQueryRepository.PostProjectionRow> byId = feedQueryRepository.findPostProjectionsByIds(orderedIds)
+                .stream()
+                .filter(row -> !publicOnly
+                        || row.curationStatus() == CurationStatus.PUBLISHED
+                        || row.curationStatus() == CurationStatus.FEATURED)
+                .collect(Collectors.toMap(FeedQueryRepository.PostProjectionRow::id, Function.identity()));
+        if (byId.isEmpty()) {
+            return List.of();
         }
-        List<Long> ids = posts.stream().map(Post::getId).toList();
-        Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
-        Map<Long, List<Topic>> topicsByPostId = topicService.getTopicsByPostIds(ids);
-        for (Post post : posts) {
-            post.setEffectiveHostingMode(resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
-            post.setCanonicalTopics(topicsByPostId.getOrDefault(post.getId(), List.of()));
+
+        TopicService.TopicAssignments assignments = topicService.getTopicAssignmentsByPostIds(byId.keySet());
+        List<PostCardView> result = new ArrayList<>(byId.size());
+        for (Long id : orderedIds) {
+            FeedQueryRepository.PostProjectionRow row = byId.get(id);
+            if (row == null) {
+                continue;
+            }
+            List<TopicRef> topics = assignments.topicsByPostId().getOrDefault(id, List.of());
+            result.add(new PostCardView(
+                    row.id(),
+                    row.blog(),
+                    row.title(),
+                    row.canonicalUrl(),
+                    row.waybackUrl(),
+                    row.displayAuthor(),
+                    row.coverImageUrl(),
+                    row.effectivePublishedAt(),
+                    row.excerpt(),
+                    row.curationStatus(),
+                    row.effectiveHostingMode(),
+                    topics
+            ));
         }
+        return result;
     }
 
     public List<PublicAuthorSummary> getPublicAuthors() {
@@ -246,7 +250,7 @@ public class PostService {
         }
 
         List<TopicService.TopicSummary> topics = topicService.getPublicTopicSummariesForAuthor(author.getId());
-        FeedPage feedPage = getPublicFeedPage(
+        FeedPage<PostCardView> feedPage = getPublicFeedPage(
                 new FeedFilter(null, null, topicSlug, author.getSlug(), null),
                 page,
                 DEFAULT_PAGE_SIZE
@@ -285,27 +289,73 @@ public class PostService {
                 .toList();
     }
 
-    public Optional<ArchivedPostView> getArchivedPostForReader(Long postId) {
-        return postRepository.findByIdWithBlog(postId).map(post -> {
-            ArchivedBody body = archivedBodyRepository.findById(postId).orElse(null);
-            HostingMode effectiveMode = resolveEffectiveHostingMode(post, body != null);
-            post.setEffectiveHostingMode(effectiveMode);
-            post.setCanonicalTopics(topicService.getTopicsForPost(postId));
-            if (effectiveMode != HostingMode.ARCHIVED_MIRROR) {
-                return new ArchivedPostView(post, null, "", List.of());
+    public Optional<PostReaderView> getArchivedPostForReader(Long postId) {
+        return feedQueryRepository.findPostReaderProjectionById(postId).map(proj -> {
+            FeedQueryRepository.PostProjectionRow row = proj.post();
+            HostingMode effectiveMode = row.effectiveHostingMode();
+            TopicService.TopicAssignments assignments = topicService.getTopicAssignmentsByPostIds(List.of(postId));
+            List<TopicRef> topics = assignments.topicsByPostId().getOrDefault(postId, List.of());
+            boolean manualTopics = assignments.manualPostIds().contains(postId);
+
+            String renderedHtml = "";
+            List<PostLinkRepository.Backlink> backlinks = List.of();
+            if (effectiveMode == HostingMode.ARCHIVED_MIRROR && proj.bodyMarkdown() != null) {
+                renderedHtml = markdownRendererService.renderSafeHtml(
+                        proj.bodyMarkdown(), postLinkService.rewriterFor(postId));
+                backlinks = postLinkRepository.findBacklinks(postId, 20);
             }
-            String renderedHtml = body != null
-                    ? markdownRendererService.renderSafeHtml(body.getBodyMarkdown(), postLinkService.rewriterFor(postId))
-                    : "";
-            return new ArchivedPostView(post, body, renderedHtml, postLinkRepository.findBacklinks(postId, 20));
+            return new PostReaderView(
+                    row.id(),
+                    row.blog(),
+                    row.title(),
+                    row.canonicalUrl(),
+                    row.waybackUrl(),
+                    row.displayAuthor(),
+                    row.authorSlug(),
+                    row.hasDistinctAuthor(),
+                    row.coverImageUrl(),
+                    row.effectivePublishedAt(),
+                    row.excerpt(),
+                    proj.descriptionSnippet(),
+                    row.curatorNote(),
+                    row.wordCount(),
+                    proj.tagList(),
+                    row.curationStatus(),
+                    row.flaggedForReview(),
+                    row.reviewReason(),
+                    effectiveMode,
+                    topics,
+                    effectiveMode == HostingMode.ARCHIVED_MIRROR ? proj.bodyMarkdown() : null,
+                    effectiveMode == HostingMode.ARCHIVED_MIRROR ? proj.waybackTimestamp() : null,
+                    renderedHtml,
+                    backlinks,
+                    manualTopics
+            );
         });
     }
 
     public static HostingMode resolveEffectiveHostingMode(Post post, boolean hasArchivedBody) {
-        if (post.getBlog().getHostingMode() == HostingMode.ARCHIVED_MIRROR) {
+        return resolveEffectiveHostingMode(
+                post.getBlog().getHostingMode(),
+                post.getBlog().getMirrorBeforeDate(),
+                post.getPublishedAt(),
+                post.getWaybackUrl(),
+                hasArchivedBody
+        );
+    }
+
+    public static HostingMode resolveEffectiveHostingMode(HostingMode blogHostingMode,
+                                                          LocalDate mirrorBeforeDate,
+                                                          OffsetDateTime publishedAt,
+                                                          String waybackUrl,
+                                                          boolean hasArchivedBody) {
+        if (blogHostingMode == HostingMode.ARCHIVED_MIRROR) {
             return HostingMode.ARCHIVED_MIRROR;
         }
-        if (hasArchivedBody && (post.getWaybackUrl() != null || post.getBlog().shouldMirrorLocally(post.getPublishedAt()))) {
+        boolean shouldMirror = publishedAt != null
+                && mirrorBeforeDate != null
+                && publishedAt.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate().isBefore(mirrorBeforeDate);
+        if (hasArchivedBody && (waybackUrl != null || shouldMirror)) {
             return HostingMode.ARCHIVED_MIRROR;
         }
         return HostingMode.EXTERNAL_LINK;
@@ -336,11 +386,7 @@ public class PostService {
             long totalPostCount,
             Integer earliestYear,
             Integer latestYear,
-            FeedPage feedPage
+            FeedPage<PostCardView> feedPage
     ) {
-    }
-
-    public record ArchivedPostView(Post post, ArchivedBody archivedBody, String renderedHtml,
-                                   List<PostLinkRepository.Backlink> backlinks) {
     }
 }

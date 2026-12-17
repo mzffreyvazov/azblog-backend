@@ -1,14 +1,14 @@
 package com.azblog.azblog_backend.triage;
 
 import com.azblog.azblog_backend.cache.CacheConfig;
-import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedPage;
+import com.azblog.azblog_backend.post.FeedQueryRepository;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
-import com.azblog.azblog_backend.post.PostService;
-import com.azblog.azblog_backend.topic.Topic;
+import com.azblog.azblog_backend.post.TopicRef;
 import com.azblog.azblog_backend.topic.TopicService;
+import com.azblog.azblog_backend.web.ResourceNotFoundException;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -16,11 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class TriageService {
@@ -28,24 +28,24 @@ public class TriageService {
     public static final int DEFAULT_PAGE_SIZE = 30;
 
     private final PostRepository postRepository;
-    private final ArchivedBodyRepository archivedBodyRepository;
+    private final FeedQueryRepository feedQueryRepository;
     private final TopicService topicService;
 
     public TriageService(PostRepository postRepository,
-                         ArchivedBodyRepository archivedBodyRepository,
+                         FeedQueryRepository feedQueryRepository,
                          TopicService topicService) {
         this.postRepository = postRepository;
-        this.archivedBodyRepository = archivedBodyRepository;
+        this.feedQueryRepository = feedQueryRepository;
         this.topicService = topicService;
     }
 
     @Transactional(readOnly = true)
-    public FeedPage getPostsPage(CurationStatus status, String author, int requestedPage) {
+    public FeedPage<TriagePostView> getPostsPage(CurationStatus status, String author, int requestedPage) {
         return getPostsPage(status, author, requestedPage, DEFAULT_PAGE_SIZE);
     }
 
     @Transactional(readOnly = true)
-    public FeedPage getPostsPage(CurationStatus status, String author, int requestedPage, int pageSize) {
+    public FeedPage<TriagePostView> getPostsPage(CurationStatus status, String author, int requestedPage, int pageSize) {
         String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
         int safeSize = Math.max(1, Math.min(pageSize, 100));
         long totalCount = cleanAuthor == null
@@ -56,7 +56,7 @@ public class TriageService {
         int currentPage = Math.max(1, Math.min(requestedPage, totalPages));
 
         if (totalCount == 0) {
-            return new FeedPage(List.of(), 0, 1, safeSize, 1, List.of(1));
+            return new FeedPage<>(List.of(), 0, 1, safeSize, 1, List.of(1));
         }
 
         PageRequest pageable = PageRequest.of(currentPage - 1, safeSize);
@@ -64,8 +64,8 @@ public class TriageService {
                 ? postRepository.findTriagePostIdsByStatus(status, pageable)
                 : postRepository.findTriagePostIdsByStatusAndEffectiveAuthor(status, cleanAuthor, pageable);
 
-        List<Post> posts = hydratePostsInOrder(ids);
-        return new FeedPage(posts, totalCount, currentPage, safeSize, totalPages,
+        List<TriagePostView> posts = loadTriagePostsInOrder(ids);
+        return new FeedPage<>(posts, totalCount, currentPage, safeSize, totalPages,
                 FeedPage.buildPageNumbers(currentPage, totalPages));
     }
 
@@ -101,38 +101,47 @@ public class TriageService {
         return Optional.empty();
     }
 
-    private List<Post> hydratePostsInOrder(List<Long> ids) {
+    private List<TriagePostView> loadTriagePostsInOrder(List<Long> ids) {
         if (ids.isEmpty()) {
             return List.of();
         }
-        List<Post> fetched = postRepository.findAllByIdInWithBlog(ids);
-        Map<Long, Post> byId = new HashMap<>(fetched.size() * 2);
-        for (Post p : fetched) {
-            byId.put(p.getId(), p);
+        Map<Long, FeedQueryRepository.PostProjectionRow> byId = feedQueryRepository.findPostProjectionsByIds(ids)
+                .stream()
+                .collect(Collectors.toMap(FeedQueryRepository.PostProjectionRow::id, Function.identity()));
+        if (byId.isEmpty()) {
+            return List.of();
         }
-        List<Post> ordered = new ArrayList<>(ids.size());
+
+        TopicService.TopicAssignments assignments = topicService.getTopicAssignmentsByPostIds(byId.keySet());
+        List<TriagePostView> ordered = new ArrayList<>(byId.size());
         for (Long id : ids) {
-            Post p = byId.get(id);
-            if (p != null) {
-                ordered.add(p);
+            FeedQueryRepository.PostProjectionRow row = byId.get(id);
+            if (row == null) {
+                continue;
             }
-        }
-        Set<Long> archivedIds = archivedBodyRepository.findPostIdsWithBody(ids);
-        Map<Long, List<Topic>> topicsByPostId = topicService.getTopicsByPostIds(ids);
-        for (Post post : ordered) {
-            post.setEffectiveHostingMode(
-                    PostService.resolveEffectiveHostingMode(post, archivedIds.contains(post.getId())));
-            post.setCanonicalTopics(topicsByPostId.getOrDefault(post.getId(), List.of()));
+            List<TopicRef> topics = assignments.topicsByPostId().getOrDefault(id, List.of());
+            boolean manual = assignments.manualPostIds().contains(id);
+            ordered.add(new TriagePostView(
+                    row.id(),
+                    row.blog(),
+                    row.title(),
+                    row.canonicalUrl(),
+                    row.waybackUrl(),
+                    row.displayAuthor(),
+                    row.hasDistinctAuthor(),
+                    row.effectivePublishedAt(),
+                    row.excerpt(),
+                    row.curatorNote(),
+                    row.wordCount(),
+                    row.curationStatus(),
+                    row.flaggedForReview(),
+                    row.reviewReason(),
+                    row.effectiveHostingMode(),
+                    topics,
+                    manual
+            ));
         }
         return ordered;
-    }
-
-    @Transactional(readOnly = true)
-    public Set<Long> getManualTopicPostIds(List<Post> posts) {
-        if (posts == null || posts.isEmpty()) {
-            return Set.of();
-        }
-        return topicService.getManualTopicPostIds(posts.stream().map(Post::getId).toList());
     }
 
     @Transactional(readOnly = true)
@@ -174,7 +183,7 @@ public class TriageService {
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public Post updateStatus(Long postId, CurationStatus newStatus, String curatorNote) {
         Post post = postRepository.findByIdWithBlog(postId)
-                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
         post.setCurationStatus(newStatus);
         if (curatorNote != null) {
             String trimmed = curatorNote.trim();
@@ -186,7 +195,7 @@ public class TriageService {
     @Transactional
     public Post updateTags(Long postId, String rawTagsCsv) {
         Post post = postRepository.findByIdWithBlog(postId)
-                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
         if (rawTagsCsv == null || rawTagsCsv.isBlank()) {
             post.setTags(null);
         } else {

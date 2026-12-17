@@ -10,7 +10,8 @@ import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
-import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostCardView;
+import com.azblog.azblog_backend.post.PostReaderView;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.security.AdminSecurity;
 import com.azblog.azblog_backend.topic.Topic;
@@ -18,7 +19,6 @@ import com.azblog.azblog_backend.topic.TopicRepository;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
@@ -97,7 +96,7 @@ public class FeedController {
         int boundedPage = Math.max(1, Math.min(page, MAX_FEED_PAGE));
 
         FeedFilter filter = new FeedFilter(hostingMode, source, topic, author, boundedQuery);
-        FeedPage feedPage = postService.getPublicFeedPage(filter, boundedPage);
+        FeedPage<PostCardView> feedPage = postService.getPublicFeedPage(filter, boundedPage);
         List<TopicService.TopicSummary> topics = topicService.getPublicTopicSummaries();
 
         String cleanSource = source != null ? source.trim() : "";
@@ -180,7 +179,7 @@ public class FeedController {
                                 HttpServletRequest request,
                                 Model model) {
         PostService.AuthorProfileView profile = postService.getAuthorProfile(slug, topic, page)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Author not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Author not found: " + slug));
 
         String cleanTopic = topic != null ? topic.trim() : "";
         String activeTopicName = cleanTopic.isEmpty()
@@ -211,43 +210,41 @@ public class FeedController {
                          Authentication authentication,
                          HttpServletRequest request,
                          Model model) {
-        PostService.ArchivedPostView view = postService.getArchivedPostForReader(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        PostReaderView view = postService.getArchivedPostForReader(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + id));
 
-        Post post = view.post();
         boolean isAdmin = AdminSecurity.isAdmin(authentication);
-        boolean isPublic = post.getCurationStatus() == CurationStatus.PUBLISHED
-                || post.getCurationStatus() == CurationStatus.FEATURED;
+        boolean isPublic = view.curationStatus() == CurationStatus.PUBLISHED
+                || view.curationStatus() == CurationStatus.FEATURED;
         if (!isAdmin && !isPublic) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+            throw new ResourceNotFoundException("Post not found: " + id);
         }
-        if (post.getEffectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
-            String safeRedirectUrl = UrlNormalizer.toSafeAsciiHttpUrl(post.getCanonicalUrl());
+        if (view.effectiveHostingMode() == HostingMode.EXTERNAL_LINK) {
+            String safeRedirectUrl = UrlNormalizer.toSafeAsciiHttpUrl(view.canonicalUrl());
             if (safeRedirectUrl == null) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+                throw new ResourceNotFoundException("Post not found: " + id);
             }
             return "redirect:" + safeRedirectUrl;
         }
 
         boolean effectiveFromTriage = isAdmin && fromTriage;
         boolean showTriageBar = isAdmin && (effectiveFromTriage
-                || post.getCurationStatus() == CurationStatus.PENDING
-                || post.getCurationStatus() == CurationStatus.REJECTED);
-        CurationStatus triageStatus = triageStatusParam != null ? triageStatusParam : post.getCurationStatus();
+                || view.curationStatus() == CurationStatus.PENDING
+                || view.curationStatus() == CurationStatus.REJECTED);
+        CurationStatus triageStatus = triageStatusParam != null ? triageStatusParam : view.curationStatus();
         String cleanTriageAuthor = triageAuthorParam != null && !triageAuthorParam.isBlank()
                 ? triageAuthorParam.trim() : "";
         int safeTriagePage = Math.max(1, triagePageParam);
         Long nextTriagePostId = showTriageBar
-                ? triageService.findNextReadablePostId(triageStatus, cleanTriageAuthor, post.getId()).orElse(null)
+                ? triageService.findNextReadablePostId(triageStatus, cleanTriageAuthor, view.id()).orElse(null)
                 : null;
 
-        boolean hasEmbeddedVideo = (view.archivedBody() != null
-                && VideoEmbed.countInMarkdown(view.archivedBody().getBodyMarkdown()) > 0)
+        boolean hasEmbeddedVideo = (view.bodyMarkdown() != null
+                && VideoEmbed.countInMarkdown(view.bodyMarkdown()) > 0)
                 || (view.renderedHtml() != null && view.renderedHtml().contains("reader-video"));
-        boolean showVideoFallbackNotice = !hasEmbeddedVideo && titleMentionsVideo(post.getTitle());
+        boolean showVideoFallbackNotice = !hasEmbeddedVideo && titleMentionsVideo(view.title());
 
-        model.addAttribute("post", post);
-        model.addAttribute("archivedBody", view.archivedBody());
+        model.addAttribute("post", view);
         model.addAttribute("renderedHtml", view.renderedHtml());
         model.addAttribute("backlinks", view.backlinks());
         model.addAttribute("showVideoFallbackNotice", showVideoFallbackNotice);
@@ -259,14 +256,14 @@ public class FeedController {
         model.addAttribute("nextTriagePostId", nextTriagePostId);
         if (showTriageBar) {
             model.addAttribute("allTopics", topicService.getAllTopics());
-            model.addAttribute("isManualTopics", !triageService.getManualTopicPostIds(List.of(post)).isEmpty());
+            model.addAttribute("isManualTopics", view.manualTopics());
         }
         model.addAttribute("activeMode", "archive");
         model.addAttribute("activeSource", "");
         model.addAttribute("activeTopic", "");
         model.addAttribute("activeAuthor", "");
         model.addAttribute("query", "");
-        model.addAttribute("pageMeta", pageMetaFactory.forPost(request, post, view.archivedBody()));
+        model.addAttribute("pageMeta", pageMetaFactory.forPost(request, view));
         return "post/reader";
     }
 

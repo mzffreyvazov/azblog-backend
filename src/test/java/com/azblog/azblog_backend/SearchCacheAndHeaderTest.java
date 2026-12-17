@@ -9,6 +9,7 @@ import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.FeedRankingService;
 import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostCardView;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.PostTopic;
@@ -104,11 +105,11 @@ class SearchCacheAndHeaderTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Uyğun yazı tapılmadı")));
 
-        FeedPage azPrefix = postService.getPublicFeedPage(
+        FeedPage<PostCardView> azPrefix = postService.getPublicFeedPage(
                 new FeedFilter(null, null, null, null, "ədəbiyy"), 1);
         assertThat(azPrefix.totalCount()).isGreaterThan(0);
 
-        FeedPage mixedCaseSlugs = postService.getPublicFeedPage(
+        FeedPage<PostCardView> mixedCaseSlugs = postService.getPublicFeedPage(
                 new FeedFilter(null, "ELI-NOVRUZOV", "EDEBIYYAT", null, null), 1);
         assertThat(mixedCaseSlugs.totalCount()).isGreaterThan(0);
     }
@@ -134,13 +135,13 @@ class SearchCacheAndHeaderTest {
         topicCache.clear();
 
         String feedKey = "ALL||" + LocalDate.now(FeedRankingService.FEED_ZONE);
-        FeedPage page1 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 1);
+        FeedPage<PostCardView> page1 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 1);
         assertThat(page1.posts()).isNotEmpty();
 
         Cache.ValueWrapper wrapper1 = feedCache.get(feedKey);
         Object cachedIdsObj = wrapper1 != null ? wrapper1.get() : null;
         assertThat(cachedIdsObj).isInstanceOf(List.class);
-        FeedPage page2 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 2);
+        FeedPage<PostCardView> page2 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 2);
         assertThat(page2.posts()).isNotEmpty();
         Cache.ValueWrapper wrapper2 = feedCache.get(feedKey);
         assertThat(wrapper2 != null ? wrapper2.get() : null).isSameAs(cachedIdsObj);
@@ -182,7 +183,7 @@ class SearchCacheAndHeaderTest {
 
     @Test
     void allRoutesRenderHeaderCleanlyWithoutBlogsHeaderParameter() throws Exception {
-        Post archivedPost = postService.getPublicFeedPage(
+        PostCardView archivedPost = postService.getPublicFeedPage(
                         new FeedFilter(HostingMode.ARCHIVED_MIRROR, "eli-novruzov", null, null, null), 1, 1)
                 .posts().get(0);
 
@@ -206,7 +207,7 @@ class SearchCacheAndHeaderTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("id=\"site-header\"")));
 
-        mockMvc.perform(get("/posts/" + archivedPost.getId()))
+        mockMvc.perform(get("/posts/" + archivedPost.id()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("id=\"site-header\"")));
 

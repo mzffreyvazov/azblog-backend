@@ -14,6 +14,7 @@ import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.web.ResourceNotFoundException;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
@@ -23,13 +24,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Backfills media assets for existing mirrored posts (including re-extracting Wayback HTML snapshots
@@ -119,9 +123,10 @@ public class MediaBackfillService {
                                       boolean forceReExtract,
                                       boolean retryFailed) {
         Blog blog = blogRepository.findById(blogId)
-                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog not found: " + blogId));
 
         List<Post> posts = postRepository.findByBlogId(blogId);
+        Map<Long, ArchivedBody> bodiesByPostId = loadBodiesByPostId(posts);
         Set<Long> postsWithMedia = mediaAssetRepository.findPostIdsWithMediaByBlogId(blogId);
         Set<Long> postsWithFailedMedia = retryFailed
                 ? mediaAssetRepository.findPostIdsWithFailedMediaByBlogId(blogId)
@@ -134,7 +139,7 @@ public class MediaBackfillService {
                     && post.getCurationStatus() != CurationStatus.FEATURED) {
                 continue;
             }
-            ArchivedBody archivedBody = archivedBodyRepository.findById(post.getId()).orElse(null);
+            ArchivedBody archivedBody = bodiesByPostId.get(post.getId());
             boolean isMirroredPost = blog.getHostingMode() == HostingMode.ARCHIVED_MIRROR
                     || post.getWaybackUrl() != null
                     || blog.shouldMirrorLocally(post.getPublishedAt())
@@ -268,12 +273,13 @@ public class MediaBackfillService {
      */
     public VideoBackfillSummary backfillVideoEmbedsForBlog(Long blogId, int limit) {
         Blog blog = blogRepository.findById(blogId)
-                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog not found: " + blogId));
 
         List<Post> posts = postRepository.findByBlogId(blogId);
+        Map<Long, ArchivedBody> bodiesByPostId = loadBodiesByPostId(posts);
         List<BackfillCandidate> candidates = new ArrayList<>();
         for (Post post : posts) {
-            ArchivedBody archivedBody = archivedBodyRepository.findById(post.getId()).orElse(null);
+            ArchivedBody archivedBody = bodiesByPostId.get(post.getId());
             if (archivedBody == null) {
                 continue;
             }
@@ -387,7 +393,7 @@ public class MediaBackfillService {
 
     public PostRepairSummary repairPostMedia(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
-                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
         ArchivedBody archivedBody = archivedBodyRepository.findById(postId).orElse(null);
 
         boolean reExtracted = false;
@@ -414,6 +420,15 @@ public class MediaBackfillService {
                 result.failedCount(),
                 reExtracted
         );
+    }
+
+    private Map<Long, ArchivedBody> loadBodiesByPostId(List<Post> posts) {
+        if (posts == null || posts.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> postIds = posts.stream().map(Post::getId).toList();
+        return archivedBodyRepository.findAllById(postIds).stream()
+                .collect(Collectors.toMap(ArchivedBody::getPostId, Function.identity()));
     }
 
     private LiveReExtractResult reExtractLiveArticle(Blog blog, Post post, ArchivedBody archivedBody) {

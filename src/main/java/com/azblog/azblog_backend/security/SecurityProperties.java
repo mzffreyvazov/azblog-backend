@@ -1,11 +1,14 @@
 package com.azblog.azblog_backend.security;
 
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+@Validated
 @ConfigurationProperties(prefix = "azblog.security")
 public class SecurityProperties {
 
@@ -20,7 +23,9 @@ public class SecurityProperties {
             "azblog-dev-change-me"
     );
 
+    @NotBlank
     private String adminUsername = "admin";
+    @NotBlank
     private String adminPassword = "azblog-dev-change-me";
     private boolean requireStrongPassword = false;
 

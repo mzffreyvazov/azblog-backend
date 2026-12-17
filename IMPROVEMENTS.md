@@ -127,34 +127,34 @@
 ## P2 — Code Structure & Maintainability
 
 ### 11. Centralized Exception Handling & Bean Validation
-- **Status:** ⏳ Planned
-- **Where:** `web/AdminTriageController.java`, `web/BookmarkApiController.java`, `triage/TriageService.java`, `topic/TopicService.java`, `*Properties.java`
+- **Status:** ✅ Done
+- **Where:** `web/GlobalExceptionHandler.java`, `web/ResourceNotFoundException.java`, `web/BookmarkApiController.java`, `triage/TriageService.java`, `topic/TopicService.java`, `*Properties.java`
 - **Issue:** Services throw `IllegalArgumentException` for missing IDs (producing HTTP `500` instead of `404`), invalid enum params aren't handled cleanly for AJAX callers, and `spring-boot-starter-validation` is on the classpath with zero `@Valid` / `@Validated` usage.
 - **Action items:**
-  - [ ] Introduce `ResourceNotFoundException` (`404`) and a `@ControllerAdvice` returning JSON for AJAX/API requests and editorial error templates for browsers.
-  - [ ] Add `@Validated` + constraints on `*Properties` classes and `@Valid` + `@Size(max = 500)` on `BookmarkApiController.BatchRequest`.
+  - [x] Introduce `ResourceNotFoundException` (`404`) and a `@ControllerAdvice` returning JSON for AJAX/API requests and editorial error templates for browsers.
+  - [x] Add `@Validated` + constraints on `*Properties` classes and `@Valid` + `@Size(max = 500)` on `BookmarkApiController.BatchRequest`.
 
 ### 12. Replace `@Transient` Entity Hydration with Immutable View DTOs
-- **Status:** ⏳ Planned
-- **Where:** `post/Post.java`, `post/PostService.java`, `triage/TriageService.java`
+- **Status:** ✅ Done
+- **Where:** `post/Post.java`, `post/PostService.java`, `post/FeedQueryRepository.java`, `post/PostCardView.java`, `post/PostReaderView.java`, `triage/TriagePostView.java`, `triage/TriageService.java`
 - **Issue:** Passing JPA `Post` entities directly into Thymeleaf requires manual post-query hydration of `@Transient` fields (`effectiveHostingMode`, `canonicalTopics`) and fetches large unused `raw_text` columns on every feed page.
 - **Action items:**
-  - [ ] Introduce immutable Java record projections (`PostCardView`, `PostReaderView`, `TriagePostView`) excluding `rawText` on list views, keeping JPA entities strictly inside the service/persistence layer.
+  - [x] Introduce immutable Java record projections (`PostCardView`, `PostReaderView`, `TriagePostView`) excluding `rawText` on list views, keeping JPA entities strictly inside the service/persistence layer.
 
 ### 13. Eliminate Batch N+1 Queries
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `media/MediaBackfillService.java`, `link/PostLinkService.java`, `link/PostLinkRepository.java`, `ingestion/IngestionOrchestrator.java`, `triage/TriageService.java`
 - **Issue:** Per-post `archivedBodyRepository.findById(...)` loops in `MediaBackfillService` and `PostLinkService#resolveAll`, single-row `INSERT ... ON CONFLICT` loops in `PostLinkRepository#replaceLinks`, 5–6 queries per post in `refreshExistingMetadata`, and duplicate `post_topics` fetches in `AdminTriageController#triage`.
 - **Action items:**
-  - [ ] Batch-load `ArchivedBody` rows via `findAllById(...)`, preload `Map<String, Topic>` before loops, use `jdbc.batchUpdate` in `PostLinkRepository#replaceLinks`, and compute `manualTopicPostIds` from the single `post_topics` query already executed in `TriageService`.
+  - [x] Batch-load `ArchivedBody` rows via `findAllById(...)`, preload `Map<String, Topic>` before loops, use `jdbc.batchUpdate` in `PostLinkRepository#replaceLinks`, and compute `manualTopicPostIds` from the single `post_topics` query already executed in `TriageService`.
 
 ### 14. Decompose `ContentExtractor` & Remove Duplication
-- **Status:** ⏳ Planned
-- **Where:** `ingestion/ContentExtractor.java` (585 lines), `post/MarkdownRendererService.java`, `topic/TopicClassifier.java`, `media/MediaPreservationService.java`
+- **Status:** ✅ Done
+- **Where:** `ingestion/ContentExtractor.java`, `text/AzTextNormalizer.java`, `text/HtmlEmphasisNormalizer.java`, `author/AuthorNameNormalizer.java`, `post/MarkdownRendererService.java`, `topic/TopicClassifier.java`, `media/MediaPreservationService.java`, `media/ImageMagicByteValidator.java`, `media/WaybackCdxMediaLookup.java`
 - **Issue:** `ContentExtractor` mixes HTML extraction, image/video cleanup, and Azerbaijani author normalization (forcing `author/` to depend on `ingestion/`). `normalizeExcessiveEmphasis` is duplicated verbatim between `ContentExtractor` and `MarkdownRendererService`, and `author`/`post` reach into `topic/TopicClassifier#azNormalize`.
 - **Action items:**
-  - [ ] Extract `AzTextNormalizer` (shared `azNormalize` & transliteration), `AuthorNameNormalizer` (in `author/`), and `HtmlEmphasisNormalizer` (shared by `ContentExtractor` and `MarkdownRendererService`).
-  - [ ] Extract `ImageMagicByteValidator` and `WaybackCdxMediaLookup` from `MediaPreservationService`.
+  - [x] Extract `AzTextNormalizer` (shared `azNormalize` & transliteration), `AuthorNameNormalizer` (in `author/`), and `HtmlEmphasisNormalizer` (shared by `ContentExtractor` and `MarkdownRendererService`).
+  - [x] Extract `ImageMagicByteValidator` and `WaybackCdxMediaLookup` from `MediaPreservationService`.
 
 ### 15. Prune Unused Dependencies & Dead Repository Queries
 - **Status:** ✅ Done

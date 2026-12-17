@@ -28,11 +28,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(BookmarkApiController.class)
-@Import({SecurityConfig.class, SecurityProperties.class, RateLimitProperties.class})
+@Import({SecurityConfig.class, SecurityProperties.class, RateLimitProperties.class, GlobalExceptionHandler.class})
 class BookmarkApiControllerWebMvcTest {
 
     @Autowired
@@ -67,15 +68,15 @@ class BookmarkApiControllerWebMvcTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void batchCapsRequestedIdsAt500() throws Exception {
+    void batchAllowsUpTo500IdsAndRejectsOversizedRequestsWith400Json() throws Exception {
         when(postService.getPublicPostsByIds(anyList())).thenReturn(List.of());
-        String idsJson = LongStream.rangeClosed(1, 550)
+        String validIdsJson = LongStream.rangeClosed(1, 500)
                 .mapToObj(Long::toString)
                 .collect(java.util.stream.Collectors.joining(",", "{\"ids\":[", "]}"));
 
         mockMvc.perform(post("/api/posts/batch")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(idsJson))
+                        .content(validIdsJson))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
@@ -87,6 +88,32 @@ class BookmarkApiControllerWebMvcTest {
         assertThat(captor.getValue()).hasSize(500);
         assertThat(captor.getValue().getFirst()).isEqualTo(1L);
         assertThat(captor.getValue().getLast()).isEqualTo(500L);
+
+        String oversizedIdsJson = LongStream.rangeClosed(1, 501)
+                .mapToObj(Long::toString)
+                .collect(java.util.stream.Collectors.joining(",", "{\"ids\":[", "]}"));
+        mockMvc.perform(post("/api/posts/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(oversizedIdsJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void apiResourceNotFoundReturnsJson404() throws Exception {
+        when(postService.getPublicPostsByIds(anyList()))
+                .thenThrow(new ResourceNotFoundException("Post not found: 999"));
+
+        mockMvc.perform(post("/api/posts/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[999]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Post not found: 999"));
     }
 
     @Test

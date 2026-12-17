@@ -1,7 +1,6 @@
 package com.azblog.azblog_backend.author;
 
 import com.azblog.azblog_backend.blog.Blog;
-import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,8 +20,8 @@ class AuthorResolutionAndProfileTest {
         List<Author> store = new ArrayList<>();
         AtomicLong seq = new AtomicLong(1);
         AuthorRepository repo = createInMemoryAuthorRepo(store, seq);
-        ContentExtractor extractor = new ContentExtractor();
-        AuthorResolutionService service = new AuthorResolutionService(repo, extractor);
+        AuthorNameNormalizer normalizer = new AuthorNameNormalizer();
+        AuthorResolutionService service = new AuthorResolutionService(repo, normalizer);
 
         // Seed canonical Elçin İmanov with aliases
         Author elcin = new Author();

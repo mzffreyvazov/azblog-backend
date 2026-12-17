@@ -1,9 +1,11 @@
 package com.azblog.azblog_backend.web;
 
 import com.azblog.azblog_backend.media.MediaUrlResolver;
-import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostCardView;
 import com.azblog.azblog_backend.post.PostService;
-import com.azblog.azblog_backend.topic.Topic;
+import com.azblog.azblog_backend.post.TopicRef;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,44 +33,41 @@ public class BookmarkApiController {
     }
 
     @PostMapping("/batch")
-    public List<SavedPostDto> batch(@RequestBody(required = false) BatchRequest request) {
+    public List<SavedPostDto> batch(@RequestBody(required = false) @Valid BatchRequest request) {
         if (request == null || request.ids() == null || request.ids().isEmpty()) {
             return List.of();
         }
-        List<Long> boundedIds = request.ids().size() > 500
-                ? request.ids().subList(0, 500)
-                : request.ids();
-        List<Post> posts = postService.getPublicPostsByIds(boundedIds);
+        List<PostCardView> posts = postService.getPublicPostsByIds(request.ids());
         return posts.stream().map(this::toDto).toList();
     }
 
-    private SavedPostDto toDto(Post post) {
-        List<String> topics = post.getCanonicalTopics().stream()
+    private SavedPostDto toDto(PostCardView post) {
+        List<String> topics = post.canonicalTopics().stream()
                 .limit(2)
-                .map(Topic::getNameAz)
+                .map(TopicRef::nameAz)
                 .toList();
         return new SavedPostDto(
-                post.getId(),
-                post.getTitle(),
-                post.getExcerpt() != null ? post.getExcerpt() : "",
-                post.getDisplayAuthor(),
-                post.getBlog().getName(),
-                azDateFormatter.domainLabel(post.getBlog().getBaseUrl()),
-                post.getEffectiveHostingMode().name(),
-                post.getCanonicalUrl(),
-                "/posts/" + post.getId(),
-                post.getWaybackUrl(),
-                mediaUrlResolver.resolve(post.getCoverImageUrl()),
-                placeholderBannerService.bannerForPost(post.getId()),
-                post.getCurationStatus().name(),
-                azDateFormatter.day(post.getEffectivePublishedAt()),
-                azDateFormatter.shortMonth(post.getEffectivePublishedAt()),
-                azDateFormatter.year(post.getEffectivePublishedAt()),
+                post.id(),
+                post.title(),
+                post.excerpt() != null ? post.excerpt() : "",
+                post.displayAuthor(),
+                post.blog().name(),
+                azDateFormatter.domainLabel(post.blog().baseUrl()),
+                post.effectiveHostingMode().name(),
+                post.canonicalUrl(),
+                "/posts/" + post.id(),
+                post.waybackUrl(),
+                mediaUrlResolver.resolve(post.coverImageUrl()),
+                placeholderBannerService.bannerForPost(post.id()),
+                post.curationStatus().name(),
+                azDateFormatter.day(post.effectivePublishedAt()),
+                azDateFormatter.shortMonth(post.effectivePublishedAt()),
+                azDateFormatter.year(post.effectivePublishedAt()),
                 topics
         );
     }
 
-    public record BatchRequest(List<Long> ids) {
+    public record BatchRequest(@Size(max = 500) List<Long> ids) {
     }
 
     public record SavedPostDto(

@@ -4,6 +4,8 @@ import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.post.TopicRef;
+import com.azblog.azblog_backend.web.ResourceNotFoundException;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
@@ -65,6 +67,25 @@ public class TopicService {
             return List.of();
         }
         return toSummaries(topicRepository.findPublicTopicCountsForAuthor(PUBLIC_STATUSES, authorId));
+    }
+
+    @Transactional(readOnly = true)
+    public TopicAssignments getTopicAssignmentsByPostIds(Collection<Long> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return new TopicAssignments(Collections.emptyMap(), Set.of());
+        }
+        Map<Long, List<TopicRef>> topicsByPostId = new LinkedHashMap<>();
+        Set<Long> manualPostIds = new LinkedHashSet<>();
+        for (PostTopic pt : postTopicRepository.findByPostIdInWithTopic(postIds)) {
+            Long postId = pt.getPost().getId();
+            Topic t = pt.getTopic();
+            topicsByPostId.computeIfAbsent(postId, k -> new ArrayList<>())
+                    .add(new TopicRef(t.getId(), t.getSlug(), t.getNameAz()));
+            if (pt.getSource() == TopicAssignmentSource.MANUAL) {
+                manualPostIds.add(postId);
+            }
+        }
+        return new TopicAssignments(topicsByPostId, manualPostIds);
     }
 
     @Transactional(readOnly = true)
@@ -145,11 +166,81 @@ public class TopicService {
         }
     }
 
+    /**
+     * Classifies and saves topic assignments for a batch of posts without per-post N+1 lookups.
+     */
+    @Transactional
+    public int classifyAndSaveBatch(List<Post> posts, boolean overwriteRuleAssignments) {
+        if (posts == null || posts.isEmpty()) {
+            return 0;
+        }
+        List<Post> eligible = posts.stream()
+                .filter(p -> p != null && p.getId() != null)
+                .toList();
+        if (eligible.isEmpty()) {
+            return 0;
+        }
+
+        List<Long> postIds = eligible.stream().map(Post::getId).toList();
+        Map<String, Topic> topicsBySlug = topicRepository.findAllByOrderByDisplayOrderAsc().stream()
+                .collect(Collectors.toMap(Topic::getSlug, Function.identity()));
+
+        Map<Long, List<PostTopic>> existingByPostId = new LinkedHashMap<>();
+        for (PostTopic pt : postTopicRepository.findByPostIdInWithTopic(postIds)) {
+            existingByPostId.computeIfAbsent(pt.getPost().getId(), k -> new ArrayList<>()).add(pt);
+        }
+
+        List<PostTopic> ruleRowsToDelete = new ArrayList<>();
+        List<PostTopic> rowsToSave = new ArrayList<>();
+        int processed = 0;
+
+        for (Post post : eligible) {
+            List<PostTopic> existing = existingByPostId.getOrDefault(post.getId(), List.of());
+            boolean hasManual = existing.stream().anyMatch(pt -> pt.getSource() == TopicAssignmentSource.MANUAL);
+            if (hasManual) {
+                continue;
+            }
+            if (!overwriteRuleAssignments && !existing.isEmpty()) {
+                continue;
+            }
+            if (overwriteRuleAssignments && !existing.isEmpty()) {
+                for (PostTopic pt : existing) {
+                    if (pt.getSource() == TopicAssignmentSource.RULE) {
+                        ruleRowsToDelete.add(pt);
+                    }
+                }
+            }
+            List<String> slugs = topicClassifier.classify(
+                    post.getTitle(),
+                    post.getTagList(),
+                    post.getExcerpt(),
+                    post.getRawText(),
+                    post.getDisplayAuthor()
+            );
+            for (String slug : slugs) {
+                Topic topic = topicsBySlug.get(slug);
+                if (topic != null) {
+                    rowsToSave.add(new PostTopic(post, topic, TopicAssignmentSource.RULE));
+                }
+            }
+            processed++;
+        }
+
+        if (!ruleRowsToDelete.isEmpty()) {
+            postTopicRepository.deleteAllInBatch(ruleRowsToDelete);
+            postTopicRepository.flush();
+        }
+        if (!rowsToSave.isEmpty()) {
+            postTopicRepository.saveAll(rowsToSave);
+        }
+        return processed;
+    }
+
     @Transactional
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public Post updateManualTopics(Long postId, List<String> topicSlugs) {
         Post post = postRepository.findByIdWithBlog(postId)
-                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
 
         List<PostTopic> existing = postTopicRepository.findByPostIdWithTopic(postId);
         if (!existing.isEmpty()) {
@@ -185,7 +276,7 @@ public class TopicService {
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public void resetToRuleClassification(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
-                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
+                .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
         List<PostTopic> existing = postTopicRepository.findByPostIdWithTopic(postId);
         if (!existing.isEmpty()) {
             postTopicRepository.deleteAll(existing);
@@ -219,11 +310,7 @@ public class TopicService {
             return new TopicBatchResult(0, 0, afterId);
         }
         List<Post> posts = postRepository.findAllByIdInWithBlog(ids);
-        int classified = 0;
-        for (Post post : posts) {
-            classifyAndSave(post, false);
-            classified++;
-        }
+        int classified = classifyAndSaveBatch(posts, false);
         return new TopicBatchResult(ids.size(), classified, ids.get(ids.size() - 1));
     }
 
@@ -234,14 +321,7 @@ public class TopicService {
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public int reclassifyAllRuleBasedPosts() {
         List<Post> posts = postRepository.findAllWithBlog();
-        int updated = 0;
-        for (Post post : posts) {
-            if (!postTopicRepository.existsByPostIdAndSource(post.getId(), TopicAssignmentSource.MANUAL)) {
-                classifyAndSave(post, true);
-                updated++;
-            }
-        }
-        return updated;
+        return classifyAndSaveBatch(posts, true);
     }
 
     private List<TopicSummary> toSummaries(List<Object[]> rows) {
@@ -255,5 +335,8 @@ public class TopicService {
     }
 
     public record TopicSummary(Topic topic, long postCount) {
+    }
+
+    public record TopicAssignments(Map<Long, List<TopicRef>> topicsByPostId, Set<Long> manualPostIds) {
     }
 }

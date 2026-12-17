@@ -13,6 +13,7 @@ import com.azblog.azblog_backend.security.AdminSecurity;
 import com.azblog.azblog_backend.topic.Topic;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.AdminJobCoordinator;
+import com.azblog.azblog_backend.triage.TriagePostView;
 import com.azblog.azblog_backend.triage.TriageService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -94,12 +95,15 @@ public class AdminTriageController {
                          @RequestParam(name = "page", defaultValue = "1") int page,
                          Model model) {
         String cleanAuthor = author != null && !author.isBlank() ? author.trim() : null;
-        FeedPage triagePage = triageService.getPostsPage(status, cleanAuthor, page);
-        List<Post> posts = triagePage.posts();
+        FeedPage<TriagePostView> triagePage = triageService.getPostsPage(status, cleanAuthor, page);
+        List<TriagePostView> posts = triagePage.posts();
         model.addAttribute("triagePage", triagePage);
         model.addAttribute("posts", posts);
         model.addAttribute("allTopics", topicService.getAllTopics());
-        model.addAttribute("manualTopicPostIds", triageService.getManualTopicPostIds(posts));
+        model.addAttribute("manualTopicPostIds", posts.stream()
+                .filter(TriagePostView::manualTopics)
+                .map(TriagePostView::id)
+                .collect(Collectors.toSet()));
         model.addAttribute("activeStatus", status);
         model.addAttribute("activeAuthor", cleanAuthor != null ? cleanAuthor : "");
         model.addAttribute("authorOptions", triageService.getAuthorsWithCounts(status));

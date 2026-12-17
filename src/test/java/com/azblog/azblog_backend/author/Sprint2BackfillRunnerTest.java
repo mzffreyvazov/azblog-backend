@@ -1,6 +1,5 @@
 package com.azblog.azblog_backend.author;
 
-import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.topic.TopicService;
@@ -28,7 +27,7 @@ class Sprint2BackfillRunnerTest {
     void backfillAuthorsPaginatesByKeysetEvenWhenPostsAreUnresolvable() {
         PostRepository postRepository = mock(PostRepository.class);
         AuthorResolutionService authorResolutionService = mock(AuthorResolutionService.class);
-        ContentExtractor contentExtractor = mock(ContentExtractor.class);
+        AuthorNameNormalizer authorNameNormalizer = mock(AuthorNameNormalizer.class);
         TopicService topicService = mock(TopicService.class);
 
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
@@ -53,12 +52,12 @@ class Sprint2BackfillRunnerTest {
 
         when(postRepository.findAllByIdInWithBlog(batch1Ids)).thenReturn(List.of(unresolvablePost));
         when(postRepository.findAllByIdInWithBlog(batch2Ids)).thenReturn(List.of(resolvablePost));
-        when(contentExtractor.isGenericAuthor(any())).thenReturn(false);
+        when(authorNameNormalizer.isGenericAuthor(any())).thenReturn(false);
         when(authorResolutionService.resolveForPost(eq("Naməlum"), any())).thenReturn(null);
         when(authorResolutionService.resolveForPost(eq("Əli Novruzov"), any())).thenReturn(resolvedAuthor);
 
         Sprint2BackfillRunner runner = new Sprint2BackfillRunner(
-                postRepository, authorResolutionService, contentExtractor, topicService, transactionTemplate);
+                postRepository, authorResolutionService, authorNameNormalizer, topicService, transactionTemplate);
 
         runner.run(null);
 
@@ -75,7 +74,7 @@ class Sprint2BackfillRunnerTest {
                 .withUserConfiguration(Sprint2BackfillRunner.class)
                 .withBean(PostRepository.class, () -> mock(PostRepository.class))
                 .withBean(AuthorResolutionService.class, () -> mock(AuthorResolutionService.class))
-                .withBean(ContentExtractor.class, () -> mock(ContentExtractor.class))
+                .withBean(AuthorNameNormalizer.class, () -> mock(AuthorNameNormalizer.class))
                 .withBean(TopicService.class, () -> mock(TopicService.class))
                 .withBean(TransactionTemplate.class, () -> mock(TransactionTemplate.class))
                 .withPropertyValues("azblog.backfill.on-startup=false")

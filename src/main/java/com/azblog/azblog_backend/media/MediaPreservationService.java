@@ -14,14 +14,14 @@ import com.vladsch.flexmark.parser.Parser;
 import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.ast.NodeVisitor;
 import com.vladsch.flexmark.util.ast.VisitHandler;
+import com.azblog.azblog_backend.media.ImageMagicByteValidator.ValidatedImage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -34,7 +34,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,10 +49,7 @@ import java.util.regex.Pattern;
 public class MediaPreservationService {
 
     private static final Logger log = LoggerFactory.getLogger(MediaPreservationService.class);
-    private static final int MIN_IMAGE_BYTES = 150;
-    private static final int MAX_CDX_IMAGE_FALLBACKS = 3;
     private static final Pattern MULTI_NEWLINES = Pattern.compile("\\n{3,}");
-    private static final Pattern SMALL_WP_RESIZE = Pattern.compile("(?:-\\d+x\\d+\\.|[?&]w=\\d{1,3}(?:&|$)|[?&]fit=\\d{1,3}%2C)", Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter WAYBACK_TS_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final MediaAssetRepository mediaAssetRepository;
@@ -63,7 +59,7 @@ public class MediaPreservationService {
     private final ContentExtractor contentExtractor;
     private final PostRepository postRepository;
     private final ArchivedBodyRepository archivedBodyRepository;
-    private final ObjectMapper objectMapper;
+    private final WaybackCdxMediaLookup cdxMediaLookup;
     private final Parser markdownParser;
     private final Semaphore downloadPermits;
 
@@ -75,6 +71,27 @@ public class MediaPreservationService {
                                     PostRepository postRepository,
                                     ArchivedBodyRepository archivedBodyRepository,
                                     ObjectMapper objectMapper) {
+        this(
+                mediaAssetRepository,
+                mediaStorage,
+                httpClient,
+                mediaProperties,
+                contentExtractor,
+                postRepository,
+                archivedBodyRepository,
+                new WaybackCdxMediaLookup(httpClient, mediaProperties, objectMapper)
+        );
+    }
+
+    @Autowired
+    public MediaPreservationService(MediaAssetRepository mediaAssetRepository,
+                                    MediaStorage mediaStorage,
+                                    IngestionHttpClient httpClient,
+                                    MediaProperties mediaProperties,
+                                    ContentExtractor contentExtractor,
+                                    PostRepository postRepository,
+                                    ArchivedBodyRepository archivedBodyRepository,
+                                    WaybackCdxMediaLookup cdxMediaLookup) {
         this.mediaAssetRepository = mediaAssetRepository;
         this.mediaStorage = mediaStorage;
         this.httpClient = httpClient;
@@ -82,7 +99,7 @@ public class MediaPreservationService {
         this.contentExtractor = contentExtractor;
         this.postRepository = postRepository;
         this.archivedBodyRepository = archivedBodyRepository;
-        this.objectMapper = objectMapper;
+        this.cdxMediaLookup = cdxMediaLookup;
         this.markdownParser = Parser.builder().build();
         this.downloadPermits = new Semaphore(Math.max(1, Math.min(mediaProperties.getLiveConcurrency(), 6)));
     }
@@ -328,7 +345,7 @@ public class MediaPreservationService {
         }
 
         if (archivedFirst || primaryWaybackUrl != null) {
-            List<String> cdxCandidates = lookupCdxImageCandidates(cleanOriginal);
+            List<String> cdxCandidates = cdxMediaLookup.lookupImageCandidates(cleanOriginal);
             if (!cdxCandidates.isEmpty()) {
                 MediaAsset cdxRecovered = tryDownloadCandidates(asset, cdxCandidates);
                 if (cdxRecovered != null) {
@@ -449,68 +466,6 @@ public class MediaPreservationService {
         }
     }
 
-    private List<String> lookupCdxImageCandidates(String originalUrl) {
-        String unwrapped = WaybackUrlResolver.unwrapPhotonProxy(originalUrl);
-        String baseWithoutQuery = WaybackUrlResolver.stripQueryString(unwrapped);
-        if (baseWithoutQuery == null || baseWithoutQuery.isBlank()) {
-            return List.of();
-        }
-        String queryUrl = "https://web.archive.org/cdx/search/cdx?url="
-                + URLEncoder.encode(baseWithoutQuery + "*", StandardCharsets.UTF_8)
-                + "&output=json&fl=timestamp,original"
-                + "&filter=statuscode:200"
-                + "&filter=" + URLEncoder.encode("mimetype:image/.*", StandardCharsets.UTF_8)
-                + "&collapse=digest&limit=15";
-        try {
-            long delay = Math.max(350L, mediaProperties.getWaybackMediaDelayMs());
-            Thread.sleep(delay);
-            String body = httpClient.fetchUtf8(queryUrl);
-            if (body == null || !body.stripLeading().startsWith("[")) {
-                return List.of();
-            }
-            JsonNode root = objectMapper.readTree(body);
-            if (!root.isArray() || root.size() <= 1) {
-                return List.of();
-            }
-
-            List<CdxImageCapture> captures = new ArrayList<>();
-            for (int i = 1; i < root.size(); i++) {
-                JsonNode row = root.get(i);
-                if (!row.isArray() || row.size() < 2) {
-                    continue;
-                }
-                String ts = row.get(0).asString("");
-                String orig = row.get(1).asString("");
-                if (ts.isBlank() || orig.isBlank()) {
-                    continue;
-                }
-                captures.add(new CdxImageCapture(ts, orig));
-            }
-
-            captures.sort(Comparator
-                    .comparing((CdxImageCapture c) -> SMALL_WP_RESIZE.matcher(c.originalUrl()).find() ? 1 : 0)
-                    .thenComparing(Comparator.comparing(CdxImageCapture::timestamp).reversed()));
-
-            Set<String> wbUrls = new LinkedHashSet<>();
-            for (CdxImageCapture capture : captures) {
-                String wbUrl = WaybackUrlResolver.toWaybackImageUrl(capture.originalUrl(), capture.timestamp());
-                if (wbUrl != null) {
-                    wbUrls.add(wbUrl);
-                }
-                if (wbUrls.size() >= MAX_CDX_IMAGE_FALLBACKS) {
-                    break;
-                }
-            }
-            return new ArrayList<>(wbUrls);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return List.of();
-        } catch (Exception e) {
-            log.debug("CDX image lookup failed for {}: {}", baseWithoutQuery, e.getMessage());
-            return List.of();
-        }
-    }
-
     private boolean isArchivedFirst(Post post, ArchivedBody archivedBody) {
         return (archivedBody != null && archivedBody.getWaybackTimestamp() != null)
                 || post.getWaybackUrl() != null
@@ -542,64 +497,7 @@ public class MediaPreservationService {
     }
 
     ValidatedImage validateImageBytes(byte[] bytes) {
-        if (bytes == null || bytes.length < MIN_IMAGE_BYTES) {
-            return null;
-        }
-        ValidatedImage detected = detectFormatByMagicBytes(bytes);
-        if (detected == null) {
-            return null;
-        }
-        if ("png".equals(detected.extension()) && bytes.length >= 24) {
-            int width = ((bytes[16] & 0xFF) << 24) | ((bytes[17] & 0xFF) << 16)
-                    | ((bytes[18] & 0xFF) << 8) | (bytes[19] & 0xFF);
-            int height = ((bytes[20] & 0xFF) << 24) | ((bytes[21] & 0xFF) << 16)
-                    | ((bytes[22] & 0xFF) << 8) | (bytes[23] & 0xFF);
-            if (width <= 2 || height <= 2) {
-                return null;
-            }
-        } else if ("gif".equals(detected.extension()) && bytes.length >= 10) {
-            int width = (bytes[6] & 0xFF) | ((bytes[7] & 0xFF) << 8);
-            int height = (bytes[8] & 0xFF) | ((bytes[9] & 0xFF) << 8);
-            if (width <= 2 || height <= 2) {
-                return null;
-            }
-        }
-        return detected;
-    }
-
-    private ValidatedImage detectFormatByMagicBytes(byte[] bytes) {
-        if (bytes.length >= 3
-                && (bytes[0] & 0xFF) == 0xFF
-                && (bytes[1] & 0xFF) == 0xD8
-                && (bytes[2] & 0xFF) == 0xFF) {
-            return new ValidatedImage("jpg", "image/jpeg");
-        }
-        if (bytes.length >= 8
-                && (bytes[0] & 0xFF) == 0x89
-                && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
-                && (bytes[4] & 0xFF) == 0x0D && (bytes[5] & 0xFF) == 0x0A
-                && (bytes[6] & 0xFF) == 0x1A && (bytes[7] & 0xFF) == 0x0A) {
-            return new ValidatedImage("png", "image/png");
-        }
-        if (bytes.length >= 6) {
-            String header = new String(bytes, 0, 6, StandardCharsets.US_ASCII);
-            if ("GIF87a".equals(header) || "GIF89a".equals(header)) {
-                return new ValidatedImage("gif", "image/gif");
-            }
-        }
-        if (bytes.length >= 12) {
-            String riff = new String(bytes, 0, 4, StandardCharsets.US_ASCII);
-            String webp = new String(bytes, 8, 4, StandardCharsets.US_ASCII);
-            if ("RIFF".equals(riff) && "WEBP".equals(webp)) {
-                return new ValidatedImage("webp", "image/webp");
-            }
-            String ftyp = new String(bytes, 4, 4, StandardCharsets.US_ASCII);
-            String brand = new String(bytes, 8, 4, StandardCharsets.US_ASCII);
-            if ("ftyp".equals(ftyp) && ("avif".equals(brand) || "avis".equals(brand))) {
-                return new ValidatedImage("avif", "image/avif");
-            }
-        }
-        return null;
+        return ImageMagicByteValidator.validate(bytes);
     }
 
     private String sha256Hex(byte[] bytes) {
@@ -653,16 +551,10 @@ public class MediaPreservationService {
         return MULTI_NEWLINES.matcher(sb.toString().trim()).replaceAll("\n\n");
     }
 
-    record ValidatedImage(String extension, String mimeType) {
-    }
-
     private record MarkdownImageRef(String url, int urlStart, int urlEnd, int removeStart, int removeEnd) {
     }
 
     private record SpanReplacement(int start, int end, String replacement) {
-    }
-
-    private record CdxImageCapture(String timestamp, String originalUrl) {
     }
 
     public record PreservationResult(int storedCount, int failedCount) {

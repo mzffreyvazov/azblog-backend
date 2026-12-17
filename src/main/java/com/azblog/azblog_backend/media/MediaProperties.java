@@ -1,16 +1,34 @@
 package com.azblog.azblog_backend.media;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
+@Validated
 @ConfigurationProperties(prefix = "azblog.media")
 public class MediaProperties {
 
+    @NotBlank
     private String storageDir = "./data/media";
+    @Min(1024)
     private long maxFileSizeBytes = 10 * 1024 * 1024L;
+    @Min(0)
     private long waybackMediaDelayMs = 200L;
+    @Min(1)
+    @Max(120)
     private int imageTimeoutSeconds = 15;
+    @Min(1)
+    @Max(12)
     private int waybackConcurrency = 3;
+    @Min(1)
+    @Max(12)
     private int liveConcurrency = 6;
+    @Valid
+    @NotNull
     private S3 s3 = new S3();
 
     public String getStorageDir() {
@@ -85,6 +103,7 @@ public class MediaProperties {
 
     public static class S3 {
         private String bucket = "";
+        @NotBlank
         private String region = "us-east-1";
         private String accessKeyId = "";
         private String secretAccessKey = "";

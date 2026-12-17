@@ -1,8 +1,11 @@
 package com.azblog.azblog_backend.ingestion;
 
+import com.azblog.azblog_backend.author.AuthorNameNormalizer;
 import com.azblog.azblog_backend.blog.ExtractionConfig;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.media.WaybackUrlResolver;
+import com.azblog.azblog_backend.text.AzTextNormalizer;
+import com.azblog.azblog_backend.text.HtmlEmphasisNormalizer;
 import com.vladsch.flexmark.ast.Image;
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
 import com.vladsch.flexmark.parser.Parser;
@@ -15,6 +18,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.safety.Safelist;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -36,10 +40,6 @@ public class ContentExtractor {
             "The post .* appeared first on .*", Pattern.CASE_INSENSITIVE);
     private static final Pattern MULTI_NEWLINES = Pattern.compile("\\n{3,}");
     private static final Pattern STANDALONE_BR_LINE = Pattern.compile("(?m)^\\s*<br\\s*/?>\\s*$");
-    private static final Pattern AZ_DIACRITIC = Pattern.compile("[əğşçöüıƏĞŞÇÖÜİ]");
-    private static final Set<String> GENERIC_AUTHORS = Set.of(
-            "admin", "administrator", "unknown", "anonymous", "author", "user", "blogger", "editor", "briadmin"
-    );
     private static final List<String> FALLBACK_SELECTORS = List.of(
             "#Blog1 .post-body",
             "div.post-body[id^='post-body-']",
@@ -68,10 +68,17 @@ public class ContentExtractor {
 
     private final FlexmarkHtmlConverter htmlToMdConverter;
     private final Parser markdownParser;
+    private final AuthorNameNormalizer authorNameNormalizer;
 
     public ContentExtractor() {
+        this(new AuthorNameNormalizer());
+    }
+
+    @Autowired
+    public ContentExtractor(AuthorNameNormalizer authorNameNormalizer) {
         this.htmlToMdConverter = FlexmarkHtmlConverter.builder().build();
         this.markdownParser = Parser.builder().build();
+        this.authorNameNormalizer = authorNameNormalizer != null ? authorNameNormalizer : new AuthorNameNormalizer();
     }
 
     public ExtractedContent extractFromHtml(String url,
@@ -138,7 +145,7 @@ public class ContentExtractor {
         Document cleanFragment = Jsoup.parseBodyFragment(articleHtml, url);
         prepareImages(cleanFragment, url, stripImages);
         removeEmptyLinks(cleanFragment);
-        normalizeExcessiveEmphasis(cleanFragment);
+        HtmlEmphasisNormalizer.normalizeExcessiveEmphasis(cleanFragment);
         Safelist safelist = stripImages
                 ? Safelist.relaxed().removeTags("img")
                 : Safelist.relaxed().addTags("figure", "figcaption").addProtocols("img", "src", "data");
@@ -164,7 +171,7 @@ public class ContentExtractor {
         removeBoilerplate(doc, stripImages);
         prepareImages(doc, baseUrl, stripImages);
         removeEmptyLinks(doc);
-        normalizeExcessiveEmphasis(doc);
+        HtmlEmphasisNormalizer.normalizeExcessiveEmphasis(doc);
         doc.select("p").forEach(p -> {
             if (YOAST_BOILERPLATE.matcher(cleanText(p.text())).matches()) {
                 p.remove();
@@ -505,151 +512,23 @@ public class ContentExtractor {
     }
 
     public String cleanText(String input) {
-        if (input == null) {
-            return "";
-        }
-        return input.replace('\u00A0', ' ')
-                .replaceAll("\\s+", " ")
-                .trim();
+        return AzTextNormalizer.cleanWhitespace(input);
     }
 
-    /**
-     * Collapses bilingual duplicated author names (e.g. "Shalala Mammadova Şəlalə Məmmədova"
-     * or "BRI Economic Team BAİ İqtisadi Qrupu") to the native Azerbaijani version.
-     */
     public String normalizeAuthor(String rawAuthor) {
-        String cleaned = cleanText(rawAuthor);
-        if (cleaned.isEmpty()) {
-            return "";
-        }
-        String[] tokens = cleaned.split("\\s+");
-        if (tokens.length >= 2 && tokens.length % 2 == 0) {
-            int half = tokens.length / 2;
-            String firstHalf = joinTokens(tokens, 0, half);
-            String secondHalf = joinTokens(tokens, half, tokens.length);
-
-            if (firstHalf.equalsIgnoreCase(secondHalf)) {
-                return secondHalf;
-            }
-            boolean firstHasAz = AZ_DIACRITIC.matcher(firstHalf).find();
-            boolean secondHasAz = AZ_DIACRITIC.matcher(secondHalf).find();
-            if (!firstHasAz && secondHasAz && bilingualNamesMatch(tokens, half, firstHalf, secondHalf)) {
-                return secondHalf;
-            }
-            if (firstHasAz && !secondHasAz && bilingualNamesMatch(tokens, half, firstHalf, secondHalf)) {
-                return firstHalf;
-            }
-            if (foldForAuthorMatch(firstHalf).equals(foldForAuthorMatch(secondHalf))) {
-                return secondHalf;
-            }
-        }
-        int baiIdx = cleaned.indexOf(" BAİ ");
-        if (baiIdx > 0 && cleaned.startsWith("BRI ")) {
-            return cleaned.substring(baiIdx + 1).trim();
-        }
-        return cleaned;
+        return authorNameNormalizer.normalizeAuthor(rawAuthor);
     }
 
-    /**
-     * Resolves a canonical post author using {@code blogAuthor} to collapse generic usernames
-     * (e.g. {@code Admin}, {@code ilkinhajiyev}) and ASCII/diacritic variants.
-     */
     public String resolveCanonicalAuthor(String rawAuthor, String blogAuthor) {
-        String normalized = normalizeAuthor(rawAuthor);
-        String normalizedBlog = normalizeAuthor(blogAuthor);
-        if (normalizedBlog.isBlank()) {
-            if (normalized.isBlank() || GENERIC_AUTHORS.contains(normalized.toLowerCase(Locale.ROOT))) {
-                return "";
-            }
-            return normalized;
-        }
-        if (normalized.isBlank() || GENERIC_AUTHORS.contains(normalized.toLowerCase(Locale.ROOT))) {
-            return normalizedBlog;
-        }
-        String foldedRaw = foldForAuthorMatch(normalized);
-        String foldedBlog = foldForAuthorMatch(normalizedBlog);
-        if (foldedRaw.equals(foldedBlog)) {
-            return normalizedBlog;
-        }
-        if (!normalized.contains(" ")) {
-            String[] blogTokens = normalizedBlog.toLowerCase(Locale.ROOT).split("\\s+");
-            if (blogTokens.length > 0) {
-                String foldedFirstToken = foldForAuthorMatch(blogTokens[0]);
-                if (foldedFirstToken.length() >= 3 && foldedRaw.startsWith(foldedFirstToken)) {
-                    return normalizedBlog;
-                }
-            }
-        }
-        return normalized;
-    }
-
-    private boolean bilingualNamesMatch(String[] tokens, int half, String firstHalf, String secondHalf) {
-        if (half < 2) {
-            return foldForAuthorMatch(firstHalf).equals(foldForAuthorMatch(secondHalf));
-        }
-        if (initialsMatch(tokens[0], tokens[half])
-                && initialsMatch(tokens[half - 1], tokens[tokens.length - 1])) {
-            return true;
-        }
-        return foldForAuthorMatch(tokens[half - 1]).equals(foldForAuthorMatch(tokens[tokens.length - 1]));
+        return authorNameNormalizer.resolveCanonicalAuthor(rawAuthor, blogAuthor);
     }
 
     public boolean isGenericAuthor(String rawAuthor) {
-        if (rawAuthor == null || rawAuthor.isBlank()) {
-            return true;
-        }
-        return GENERIC_AUTHORS.contains(rawAuthor.trim().toLowerCase(Locale.ROOT));
+        return authorNameNormalizer.isGenericAuthor(rawAuthor);
     }
 
     public String authorMatchKey(String input) {
-        return foldForAuthorMatch(input);
-    }
-
-    private String foldForAuthorMatch(String input) {
-        if (input == null || input.isBlank()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(input.length());
-        String lower = input.toLowerCase(Locale.ROOT);
-        for (int i = 0; i < lower.length(); i++) {
-            char c = lower.charAt(i);
-            if (!Character.isLetterOrDigit(c)) {
-                continue;
-            }
-            sb.append(foldInitial(c));
-        }
-        return sb.toString();
-    }
-
-    private String joinTokens(String[] tokens, int from, int to) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = from; i < to; i++) {
-            if (i > from) {
-                sb.append(' ');
-            }
-            sb.append(tokens[i]);
-        }
-        return sb.toString();
-    }
-
-    private boolean initialsMatch(String a, String b) {
-        if (a.isEmpty() || b.isEmpty()) {
-            return false;
-        }
-        return foldInitial(a.charAt(0)) == foldInitial(b.charAt(0));
-    }
-
-    private char foldInitial(char c) {
-        return switch (Character.toLowerCase(c)) {
-            case 'ə', 'a', 'e' -> 'e';
-            case 'ğ', 'g', 'q' -> 'g';
-            case 'ş', 's' -> 's';
-            case 'ç', 'c', 'j' -> 'c';
-            case 'ö', 'o' -> 'o';
-            case 'ü', 'u' -> 'u';
-            case 'ı', 'İ', 'i' -> 'i';
-            default -> Character.toLowerCase(c);
-        };
+        return authorNameNormalizer.authorMatchKey(input);
     }
 
     public int countWords(String plainText) {
@@ -809,67 +688,6 @@ public class ContentExtractor {
                 link.remove();
             }
         }
-    }
-
-    private void normalizeExcessiveEmphasis(Document doc) {
-        int totalChars = nonWhitespaceLength(doc.body().text());
-        if (totalChars < 120) {
-            return;
-        }
-
-        Set<String> headingTags = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
-        int boldChars = 0;
-        for (Element el : doc.select("strong, b")) {
-            if (hasAncestorTag(el, Set.of("strong", "b")) || hasAncestorTag(el, headingTags)) {
-                continue;
-            }
-            boldChars += nonWhitespaceLength(el.text());
-        }
-        if ((double) boldChars / totalChars >= 0.70) {
-            for (Element el : doc.select("strong, b")) {
-                if (!hasAncestorTag(el, headingTags)) {
-                    el.unwrap();
-                }
-            }
-        }
-
-        Set<String> italicExempt = Set.of("h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption");
-        int italicChars = 0;
-        for (Element el : doc.select("em, i")) {
-            if (hasAncestorTag(el, Set.of("em", "i")) || hasAncestorTag(el, italicExempt)) {
-                continue;
-            }
-            italicChars += nonWhitespaceLength(el.text());
-        }
-        if ((double) italicChars / totalChars >= 0.85) {
-            for (Element el : doc.select("em, i")) {
-                if (!hasAncestorTag(el, italicExempt)) {
-                    el.unwrap();
-                }
-            }
-        }
-    }
-
-    private boolean hasAncestorTag(Element el, Set<String> tagNames) {
-        for (Element parent : el.parents()) {
-            if (tagNames.contains(parent.tagName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private int nonWhitespaceLength(String text) {
-        if (text == null || text.isEmpty()) {
-            return 0;
-        }
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (!Character.isWhitespace(text.charAt(i))) {
-                count++;
-            }
-        }
-        return count;
     }
 
     private String cleanMarkdown(String markdown) {

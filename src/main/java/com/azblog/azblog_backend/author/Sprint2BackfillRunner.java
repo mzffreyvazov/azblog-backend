@@ -1,6 +1,5 @@
 package com.azblog.azblog_backend.author;
 
-import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.topic.TopicService;
@@ -31,18 +30,18 @@ public class Sprint2BackfillRunner implements ApplicationRunner {
 
     private final PostRepository postRepository;
     private final AuthorResolutionService authorResolutionService;
-    private final ContentExtractor contentExtractor;
+    private final AuthorNameNormalizer authorNameNormalizer;
     private final TopicService topicService;
     private final TransactionTemplate transactionTemplate;
 
     public Sprint2BackfillRunner(PostRepository postRepository,
                                  AuthorResolutionService authorResolutionService,
-                                 ContentExtractor contentExtractor,
+                                 AuthorNameNormalizer authorNameNormalizer,
                                  TopicService topicService,
                                  TransactionTemplate transactionTemplate) {
         this.postRepository = postRepository;
         this.authorResolutionService = authorResolutionService;
-        this.contentExtractor = contentExtractor;
+        this.authorNameNormalizer = authorNameNormalizer;
         this.topicService = topicService;
         this.transactionTemplate = transactionTemplate;
     }
@@ -86,7 +85,7 @@ public class Sprint2BackfillRunner implements ApplicationRunner {
             if (post.getAuthorEntity() != null) {
                 continue;
             }
-            if (post.getAuthor() != null && contentExtractor.isGenericAuthor(post.getAuthor())) {
+            if (post.getAuthor() != null && authorNameNormalizer.isGenericAuthor(post.getAuthor())) {
                 post.setAuthor(null);
                 if (post.getBlog() != null && post.getBlog().getDefaultAuthor() != null) {
                     post.setAuthorEntity(post.getBlog().getDefaultAuthor());

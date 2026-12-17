@@ -15,6 +15,7 @@ import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.topic.TopicService;
+import com.azblog.azblog_backend.web.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
@@ -23,8 +24,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -110,7 +113,7 @@ public class IngestionOrchestrator {
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized IngestionResult ingestBlog(Long blogId, int maxPosts) {
         Blog blog = blogRepository.findById(blogId)
-                .orElseThrow(() -> new IllegalArgumentException("Blog not found: " + blogId));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog not found: " + blogId));
         return ingestBlogInternal(blog, maxPosts);
     }
 
@@ -120,7 +123,19 @@ public class IngestionOrchestrator {
     @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
     public synchronized int refreshExistingMetadata() {
         List<Post> posts = postRepository.findAllWithBlog();
-        int updated = 0;
+        List<Long> triagePostIds = posts.stream()
+                .filter(p -> p.getBlog() != null && p.getBlog().isRequiresTriage())
+                .map(Post::getId)
+                .toList();
+        Map<Long, String> markdownByPostId = new HashMap<>(triagePostIds.size() * 2);
+        for (int start = 0; start < triagePostIds.size(); start += 500) {
+            List<Long> chunk = triagePostIds.subList(start, Math.min(start + 500, triagePostIds.size()));
+            for (ArchivedBody body : archivedBodyRepository.findAllById(chunk)) {
+                markdownByPostId.put(body.getPostId(), body.getBodyMarkdown());
+            }
+        }
+
+        List<Post> changedPosts = new ArrayList<>();
         for (Post post : posts) {
             boolean changed = false;
             Author resolvedAuthor = authorResolutionService.resolveForPost(
@@ -142,9 +157,7 @@ public class IngestionOrchestrator {
                 changed = true;
             }
             if (post.getBlog().isRequiresTriage()) {
-                String markdown = archivedBodyRepository.findById(post.getId())
-                        .map(ArchivedBody::getBodyMarkdown)
-                        .orElse(null);
+                String markdown = markdownByPostId.get(post.getId());
                 int wordCount = post.getWordCount() != null ? post.getWordCount() : 0;
                 NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
                         post.getTitle(), markdown, post.getRawText(), wordCount, post.getTagList());
@@ -160,12 +173,14 @@ public class IngestionOrchestrator {
                 }
             }
             if (changed) {
-                postRepository.save(post);
-                updated++;
+                changedPosts.add(post);
             }
-            topicService.classifyAndSave(post, true);
         }
-        return updated;
+        if (!changedPosts.isEmpty()) {
+            postRepository.saveAll(changedPosts);
+        }
+        topicService.classifyAndSaveBatch(posts, true);
+        return changedPosts.size();
     }
 
     private IngestionResult ingestBlogInternal(Blog blog, int maxPosts) {

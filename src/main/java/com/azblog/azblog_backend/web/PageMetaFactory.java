@@ -2,11 +2,10 @@ package com.azblog.azblog_backend.web;
 
 import com.azblog.azblog_backend.blog.HostingProperties;
 import com.azblog.azblog_backend.media.VideoEmbed;
-import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.CurationStatus;
-import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostReaderView;
 import com.azblog.azblog_backend.post.PostService;
-import com.azblog.azblog_backend.topic.Topic;
+import com.azblog.azblog_backend.post.TopicRef;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -167,50 +166,50 @@ public class PageMetaFactory {
         );
     }
 
-    public PageMeta forPost(HttpServletRequest request, Post post, ArchivedBody archivedBody) {
+    public PageMeta forPost(HttpServletRequest request, PostReaderView post) {
         String origin = resolveBaseOrigin(request);
-        String canonicalUrl = origin + "/posts/" + post.getId();
-        String fallbackDesc = post.getDisplayAuthor() + " — " + post.getBlog().getName();
-        String rawCandidate = (post.getExcerpt() != null && !post.getExcerpt().isBlank())
-                ? post.getExcerpt()
-                : post.getRawText();
+        String canonicalUrl = origin + "/posts/" + post.id();
+        String fallbackDesc = post.displayAuthor() + " — " + post.blog().name();
+        String rawCandidate = (post.excerpt() != null && !post.excerpt().isBlank())
+                ? post.excerpt()
+                : post.descriptionSnippet();
         String description = cleanDescription(rawCandidate, fallbackDesc, MAX_DESCRIPTION_CHARS);
 
         String imageUrl = null;
-        if (post.getCoverImageUrl() != null && !post.getCoverImageUrl().isBlank()) {
-            imageUrl = toAbsoluteUrl(origin, post.getCoverImageUrl());
+        if (post.coverImageUrl() != null && !post.coverImageUrl().isBlank()) {
+            imageUrl = toAbsoluteUrl(origin, post.coverImageUrl());
         }
-        if (imageUrl == null && archivedBody != null) {
-            imageUrl = VideoEmbed.findFirstInMarkdown(archivedBody.getBodyMarkdown())
+        if (imageUrl == null && post.bodyMarkdown() != null) {
+            imageUrl = VideoEmbed.findFirstInMarkdown(post.bodyMarkdown())
                     .map(VideoEmbed::thumbnailUrl)
                     .filter(Objects::nonNull)
                     .orElse(null);
         }
         if (imageUrl == null) {
-            imageUrl = toAbsoluteUrl(origin, placeholderBannerService.bannerForPost(post.getId()));
+            imageUrl = toAbsoluteUrl(origin, placeholderBannerService.bannerForPost(post.id()));
         }
 
-        String publishedIso = post.getEffectivePublishedAt() != null
-                ? post.getEffectivePublishedAt().toInstant().toString()
+        String publishedIso = post.effectivePublishedAt() != null
+                ? post.effectivePublishedAt().toInstant().toString()
                 : null;
-        List<String> tags = post.getCanonicalTopics().stream()
+        List<String> tags = post.canonicalTopics().stream()
                 .limit(6)
-                .map(Topic::getNameAz)
+                .map(TopicRef::nameAz)
                 .toList();
         String sectionName = tags.isEmpty() ? null : tags.get(0);
-        boolean noindex = post.getCurationStatus() != CurationStatus.PUBLISHED
-                && post.getCurationStatus() != CurationStatus.FEATURED;
+        boolean noindex = post.curationStatus() != CurationStatus.PUBLISHED
+                && post.curationStatus() != CurationStatus.FEATURED;
 
         return new PageMeta(
-                post.getTitle() + " — azblog arxiv",
+                post.title() + " — azblog arxiv",
                 description,
                 canonicalUrl,
                 "article",
                 imageUrl,
-                post.getTitle(),
+                post.title(),
                 imageUrl != null ? "summary_large_image" : "summary",
                 publishedIso,
-                post.getDisplayAuthor(),
+                post.displayAuthor(),
                 sectionName,
                 tags,
                 noindex

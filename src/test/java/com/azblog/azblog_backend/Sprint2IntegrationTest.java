@@ -1,16 +1,17 @@
 package com.azblog.azblog_backend;
 
 import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.author.AuthorNameNormalizer;
 import com.azblog.azblog_backend.author.AuthorRepository;
 import com.azblog.azblog_backend.author.AuthorResolutionService;
 import com.azblog.azblog_backend.author.Sprint2BackfillRunner;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.HostingMode;
-import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
+import com.azblog.azblog_backend.post.PostCardView;
 import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.PostTopic;
@@ -77,7 +78,7 @@ class Sprint2IntegrationTest {
     private AuthorResolutionService authorResolutionService;
 
     @Autowired
-    private ContentExtractor contentExtractor;
+    private AuthorNameNormalizer authorNameNormalizer;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -135,7 +136,7 @@ class Sprint2IntegrationTest {
         );
 
         Sprint2BackfillRunner runner = new Sprint2BackfillRunner(
-                postRepository, authorResolutionService, contentExtractor, topicService, transactionTemplate);
+                postRepository, authorResolutionService, authorNameNormalizer, topicService, transactionTemplate);
         runner.run(null);
 
         List<Topic> topics = topicRepository.findAllByOrderByDisplayOrderAsc();
@@ -163,7 +164,7 @@ class Sprint2IntegrationTest {
 
     @Test
     void homepagePaginationAndCombinedFiltersWorkEndToEnd() throws Exception {
-        FeedPage page1 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 1);
+        FeedPage<PostCardView> page1 = postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 1);
         assertThat(page1.posts()).hasSize(PostService.DEFAULT_PAGE_SIZE);
         assertThat(page1.totalPages()).isGreaterThan(1);
 
@@ -179,7 +180,7 @@ class Sprint2IntegrationTest {
                 .andExpect(content().string(containsString("← Əvvəlki")));
 
         // Diacritic-insensitive and fuzzy Azerbaijani keyword search
-        FeedPage fuzzyLit = postService.getPublicFeedPage(
+        FeedPage<PostCardView> fuzzyLit = postService.getPublicFeedPage(
                 new FeedFilter(null, null, null, null, "edebiyat"), 1);
         assertThat(fuzzyLit.totalCount()).isGreaterThan(0);
 
@@ -222,11 +223,11 @@ class Sprint2IntegrationTest {
 
     @Test
     void archivedReaderRendersTopicChipsAndAuthorProfileLinks() throws Exception {
-        Post archivedPost = postService.getPublicFeedPage(
+        PostCardView archivedPost = postService.getPublicFeedPage(
                         new FeedFilter(HostingMode.ARCHIVED_MIRROR, "eli-novruzov", null, null, null), 1, 1)
                 .posts().get(0);
 
-        mockMvc.perform(get("/posts/" + archivedPost.getId()))
+        mockMvc.perform(get("/posts/" + archivedPost.id()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("/authors/eli-novruzov")))
                 .andExpect(content().string(containsString("topic=")));

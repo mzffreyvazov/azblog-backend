@@ -3,6 +3,7 @@ package com.azblog.azblog_backend.link;
 import com.azblog.azblog_backend.post.FeedQueryRepository;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,41 +51,46 @@ public class PostLinkRepository {
     public record ResolvedLink(String originalUrl, String normalizedUrl, Long targetPostId, Long targetBlogId) {
     }
 
+    private static final String UPSERT_LINK_SQL = """
+            INSERT INTO post_links (source_post_id, original_url, normalized_url, target_post_id, target_blog_id, link_status)
+            VALUES (:src, :orig, :norm, :tp, :tb, :status)
+            ON CONFLICT (source_post_id, normalized_url) DO UPDATE SET
+                original_url = EXCLUDED.original_url,
+                target_post_id = EXCLUDED.target_post_id,
+                target_blog_id = EXCLUDED.target_blog_id,
+                link_status = CASE
+                    WHEN EXCLUDED.target_post_id IS NOT NULL OR EXCLUDED.target_blog_id IS NOT NULL THEN 'INTERNAL'
+                    WHEN post_links.link_status = 'INTERNAL' THEN 'UNCHECKED'
+                    ELSE post_links.link_status END
+            """;
+
     /**
      * Replaces the link set of a post. Existing probe results (status, wayback_url) are preserved for
      * URLs that remain; rows for URLs no longer in the body are deleted.
      */
     @Transactional
     public void replaceLinks(long sourcePostId, List<ResolvedLink> links) {
-        Set<String> keep = new java.util.HashSet<>();
-        for (ResolvedLink l : links) {
+        if (links == null || links.isEmpty()) {
+            jdbc.update("DELETE FROM post_links WHERE source_post_id = :src", Map.of("src", sourcePostId));
+            return;
+        }
+        Set<String> keep = new java.util.HashSet<>(links.size() * 2);
+        SqlParameterSource[] batchParams = new SqlParameterSource[links.size()];
+        for (int i = 0; i < links.size(); i++) {
+            ResolvedLink l = links.get(i);
             keep.add(l.normalizedUrl());
             boolean internal = l.targetPostId() != null || l.targetBlogId() != null;
-            jdbc.update("""
-                    INSERT INTO post_links (source_post_id, original_url, normalized_url, target_post_id, target_blog_id, link_status)
-                    VALUES (:src, :orig, :norm, :tp, :tb, :status)
-                    ON CONFLICT (source_post_id, normalized_url) DO UPDATE SET
-                        original_url = EXCLUDED.original_url,
-                        target_post_id = EXCLUDED.target_post_id,
-                        target_blog_id = EXCLUDED.target_blog_id,
-                        link_status = CASE
-                            WHEN EXCLUDED.target_post_id IS NOT NULL OR EXCLUDED.target_blog_id IS NOT NULL THEN 'INTERNAL'
-                            WHEN post_links.link_status = 'INTERNAL' THEN 'UNCHECKED'
-                            ELSE post_links.link_status END
-                    """, new MapSqlParameterSource()
+            batchParams[i] = new MapSqlParameterSource()
                     .addValue("src", sourcePostId)
                     .addValue("orig", l.originalUrl())
                     .addValue("norm", l.normalizedUrl())
                     .addValue("tp", l.targetPostId())
                     .addValue("tb", l.targetBlogId())
-                    .addValue("status", internal ? "INTERNAL" : "UNCHECKED"));
+                    .addValue("status", internal ? "INTERNAL" : "UNCHECKED");
         }
-        if (keep.isEmpty()) {
-            jdbc.update("DELETE FROM post_links WHERE source_post_id = :src", Map.of("src", sourcePostId));
-        } else {
-            jdbc.update("DELETE FROM post_links WHERE source_post_id = :src AND normalized_url NOT IN (:keep)",
-                    new MapSqlParameterSource("src", sourcePostId).addValue("keep", keep));
-        }
+        jdbc.batchUpdate(UPSERT_LINK_SQL, batchParams);
+        jdbc.update("DELETE FROM post_links WHERE source_post_id = :src AND normalized_url NOT IN (:keep)",
+                new MapSqlParameterSource("src", sourcePostId).addValue("keep", keep));
     }
 
     /** Render-time view of one stored link. {@code targetReadable} is true if the target is public and mirrored. */

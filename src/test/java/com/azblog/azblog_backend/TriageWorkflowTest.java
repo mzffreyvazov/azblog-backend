@@ -6,6 +6,7 @@ import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
 import com.azblog.azblog_backend.post.PostRepository;
+import com.azblog.azblog_backend.triage.TriagePostView;
 import com.azblog.azblog_backend.triage.TriageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -105,7 +106,7 @@ class TriageWorkflowTest {
 
     @Test
     void triagePageIsPaginatedAndRendersQuickly() throws Exception {
-        FeedPage page1 = triageService.getPostsPage(CurationStatus.PENDING, null, 1);
+        FeedPage<TriagePostView> page1 = triageService.getPostsPage(CurationStatus.PENDING, null, 1);
         assertThat(page1.posts().size()).isLessThanOrEqualTo(TriageService.DEFAULT_PAGE_SIZE);
         assertThat(page1.totalPages()).isEqualTo(2);
 

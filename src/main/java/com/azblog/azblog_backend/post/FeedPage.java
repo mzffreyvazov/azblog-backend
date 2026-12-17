@@ -3,8 +3,8 @@ package com.azblog.azblog_backend.post;
 import java.util.ArrayList;
 import java.util.List;
 
-public record FeedPage(
-        List<Post> posts,
+public record FeedPage<T>(
+        List<T> posts,
         long totalCount,
         int page,
         int pageSize,
