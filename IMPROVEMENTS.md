@@ -113,14 +113,14 @@
   - [x] Remove the unused `blogs` parameter from `layout.html :: header` and stop querying `blogRepository` on `/saved`, `/posts/{id}`, `/authors`, and `/authors/{slug}` (only resolve source name on `/` when `source` is present).
 
 ### 10. Testcontainers Isolation, Slice Tests & GitHub Actions CI
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `src/test/java/com/azblog/azblog_backend/*`, `.github/workflows/ci.yml`
 - **Issue:** Integration tests (`Sprint2IntegrationTest`, `TriageWorkflowTest`, `DeploymentHardeningTest`, `PostLinkSqlSmokeTest`) hit the live local dev PostgreSQL (`localhost:5432/azblog`), depend on crawled local counts/slugs, and commit mutations to dev data. Unit tests in the root package also rely on reflection (`setAccessible(true)`) and hand-rolled `Proxy.newProxyInstance` stubs.
 - **Action items:**
-  - [ ] Add `spring-boot-testcontainers` + `org.testcontainers:postgresql` (`pgvector/pgvector:pg17` with `@ServiceConnection`) and deterministic test fixtures so `./mvnw test` is repeatable anywhere.
-  - [ ] Move root-package unit tests (`CrossLinkTest`, `FeedRankingServiceTest`, `AuthorResolutionAndProfileTest`, `MediaPreservationAndHybridHostingTest`) into matching subpackages to remove reflection and replace manual proxies with Mockito.
-  - [ ] Add fast `@WebMvcTest` slice tests for controller/security edge cases.
-  - [ ] Add `.github/workflows/ci.yml` running `./mvnw test` and verifying `docker build .` on every push/PR.
+  - [x] Add `spring-boot-testcontainers` + `org.testcontainers:postgresql` (`pgvector/pgvector:pg17` with `@ServiceConnection`) and deterministic test fixtures so `./mvnw test` is repeatable anywhere.
+  - [x] Move root-package unit tests (`CrossLinkTest`, `FeedRankingServiceTest`, `AuthorResolutionAndProfileTest`, `MediaPreservationAndHybridHostingTest`) into matching subpackages to remove reflection and replace manual proxies with Mockito.
+  - [x] Add fast `@WebMvcTest` slice tests for controller/security edge cases.
+  - [x] Add `.github/workflows/ci.yml` running `./mvnw test` and verifying `docker build .` on every push/PR.
 
 ---
 

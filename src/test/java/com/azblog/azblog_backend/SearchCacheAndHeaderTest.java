@@ -1,5 +1,7 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.cache.CacheConfig;
 import com.azblog.azblog_backend.post.CurationStatus;
@@ -11,6 +13,7 @@ import com.azblog.azblog_backend.post.PostRepository;
 import com.azblog.azblog_backend.post.PostService;
 import com.azblog.azblog_backend.topic.PostTopic;
 import com.azblog.azblog_backend.topic.PostTopicRepository;
+import com.azblog.azblog_backend.topic.TopicAssignmentSource;
 import com.azblog.azblog_backend.topic.TopicService;
 import com.azblog.azblog_backend.triage.TriageService;
 import jakarta.servlet.RequestDispatcher;
@@ -20,9 +23,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -42,6 +47,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
 class SearchCacheAndHeaderTest {
 
     @Autowired
@@ -68,6 +75,9 @@ class SearchCacheAndHeaderTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private IntegrationTestFixtures fixtures;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -75,6 +85,13 @@ class SearchCacheAndHeaderTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(wac)
                 .apply(springSecurity())
                 .build();
+        fixtures.resetContentTables();
+
+        Blog eliBlog = fixtures.requireBlog("eli-novruzov");
+        Author eli = fixtures.requireAuthor("eli-novruzov");
+        Author ilkin = fixtures.requireAuthor("ilkin-huseynli");
+        Author muxtar = fixtures.requireAuthor("ehmed-muxtar");
+        fixtures.seedPublicCorpus(26, eliBlog, eli, ilkin, muxtar);
     }
 
     @Test
@@ -138,13 +155,11 @@ class SearchCacheAndHeaderTest {
         CurationStatus originalStatus = samplePost.getCurationStatus();
         String originalNote = samplePost.getCuratorNote();
 
-        try {
-            triageService.updateStatus(samplePost.getId(), CurationStatus.FEATURED, originalNote);
-            assertThat(feedCache.get(feedKey)).isNull();
-            assertThat(topicCache.get("all")).isNull();
-        } finally {
-            triageService.updateStatus(samplePost.getId(), originalStatus, originalNote);
-        }
+        triageService.updateStatus(samplePost.getId(), CurationStatus.FEATURED, originalNote);
+        assertThat(feedCache.get(feedKey)).isNull();
+        assertThat(topicCache.get("all")).isNull();
+
+        triageService.updateStatus(samplePost.getId(), originalStatus, originalNote);
 
         // Re-populate caches, then verify updateManualTopics also evicts both
         postService.getPublicFeedPage(new FeedFilter(null, null, null, null, null), 1);
@@ -153,17 +168,15 @@ class SearchCacheAndHeaderTest {
         assertThat(topicCache.get("all")).isNotNull();
 
         List<PostTopic> originalTopics = postTopicRepository.findByPostIdWithTopic(samplePost.getId());
-        try {
-            topicService.updateManualTopics(samplePost.getId(), List.of("tarix"));
-            assertThat(feedCache.get(feedKey)).isNull();
-            assertThat(topicCache.get("all")).isNull();
-        } finally {
-            if (originalTopics.stream().anyMatch(pt -> pt.getSource() == com.azblog.azblog_backend.topic.TopicAssignmentSource.MANUAL)) {
-                topicService.updateManualTopics(samplePost.getId(),
-                        originalTopics.stream().map(pt -> pt.getTopic().getSlug()).toList());
-            } else {
-                topicService.resetToRuleClassification(samplePost.getId());
-            }
+        topicService.updateManualTopics(samplePost.getId(), List.of("tarix"));
+        assertThat(feedCache.get(feedKey)).isNull();
+        assertThat(topicCache.get("all")).isNull();
+
+        if (originalTopics.stream().anyMatch(pt -> pt.getSource() == TopicAssignmentSource.MANUAL)) {
+            topicService.updateManualTopics(samplePost.getId(),
+                    originalTopics.stream().map(pt -> pt.getTopic().getSlug()).toList());
+        } else {
+            topicService.resetToRuleClassification(samplePost.getId());
         }
     }
 

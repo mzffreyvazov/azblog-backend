@@ -1,4 +1,4 @@
-package com.azblog.azblog_backend;
+package com.azblog.azblog_backend.media;
 
 import com.azblog.azblog_backend.blog.ActivityStatus;
 import com.azblog.azblog_backend.blog.Blog;
@@ -7,13 +7,6 @@ import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import com.azblog.azblog_backend.ingestion.IngestionHttpClient;
 import com.azblog.azblog_backend.ingestion.IngestionProperties;
-import com.azblog.azblog_backend.media.LocalFileMediaStorage;
-import com.azblog.azblog_backend.media.MediaAsset;
-import com.azblog.azblog_backend.media.MediaAssetRepository;
-import com.azblog.azblog_backend.media.MediaPreservationService;
-import com.azblog.azblog_backend.media.MediaProperties;
-import com.azblog.azblog_backend.media.MediaStatus;
-import com.azblog.azblog_backend.media.WaybackUrlResolver;
 import com.azblog.azblog_backend.post.ArchivedBody;
 import com.azblog.azblog_backend.post.ArchivedBodyRepository;
 import com.azblog.azblog_backend.post.Post;
@@ -24,8 +17,6 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.lang.reflect.Field;
-import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -33,9 +24,16 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 class MediaPreservationAndHybridHostingTest {
 
@@ -108,35 +106,32 @@ class MediaPreservationAndHybridHostingTest {
         LocalFileMediaStorage storage = new LocalFileMediaStorage(mediaProps);
 
         byte[] validPng = createTestPngBytes(32, 32);
-        IngestionHttpClient stubHttp = new IngestionHttpClient(new IngestionProperties()) {
-            @Override
-            public String fetchUtf8(String url) {
-                return "[]";
+        IngestionHttpClient mockHttp = mock(IngestionHttpClient.class);
+        when(mockHttp.fetchUtf8(anyString())).thenReturn("[]");
+        when(mockHttp.fetchBytes(anyString(), anyLong(), anyInt())).thenAnswer(inv -> {
+            String url = inv.getArgument(0);
+            if (url.contains("good.png")) {
+                return new IngestionHttpClient.DownloadedBytes(validPng, "image/png");
             }
-
-            @Override
-            public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException {
-                if (url.contains("good.png")) {
-                    return new DownloadedBytes(validPng, "image/png");
-                }
-                throw new IOException("HTTP 404 fetching " + url);
-            }
-        };
-
-        MediaAssetRepository mediaRepo = createStubRepo(MediaAssetRepository.class);
-        PostRepository postRepo = createStubRepo(PostRepository.class);
-        ArchivedBodyRepository bodyRepo = createStubRepo(ArchivedBodyRepository.class);
+            throw new IOException("HTTP 404 fetching " + url);
+        });
 
         MediaPreservationService service = new MediaPreservationService(
-                mediaRepo, storage, stubHttp, mediaProps, new ContentExtractor(), postRepo, bodyRepo, new ObjectMapper());
+                mockMediaAssetRepo(null),
+                storage,
+                mockHttp,
+                mediaProps,
+                new ContentExtractor(),
+                mockPostRepo(),
+                mockArchivedBodyRepo(),
+                new ObjectMapper()
+        );
 
         Blog blog = new Blog();
         blog.setBaseUrl("https://example.az/");
         blog.setActivityStatus(ActivityStatus.DORMANT_LIVE);
 
-        Post post = new Post();
-        setPostId(post, 42L);
-        post.setBlog(blog);
+        Post post = postWithId(42L, blog);
         post.setCoverImageUrl("https://example.az/dead-cover.png");
 
         ArchivedBody body = new ArchivedBody();
@@ -192,35 +187,33 @@ class MediaPreservationAndHybridHostingTest {
         String originalImg = "https://alinovruzov.files.wordpress.com/2018/02/nesimi_film.jpg";
         String cdxImgWithQuery = "https://alinovruzov.files.wordpress.com/2018/02/nesimi_film.jpg?w=1024&h=717";
 
-        IngestionHttpClient stubHttp = new IngestionHttpClient(new IngestionProperties()) {
-            @Override
-            public String fetchUtf8(String url) {
-                if (url.contains("web.archive.org/cdx/search/cdx")) {
-                    return """
-                            [["timestamp","original"],
-                            ["20180803005454","%s"]]
-                            """.formatted(cdxImgWithQuery);
-                }
-                return "[]";
+        IngestionHttpClient mockHttp = mock(IngestionHttpClient.class);
+        when(mockHttp.fetchUtf8(anyString())).thenAnswer(inv -> {
+            String url = inv.getArgument(0);
+            if (url.contains("web.archive.org/cdx/search/cdx")) {
+                return """
+                        [["timestamp","original"],
+                        ["20180803005454","%s"]]
+                        """.formatted(cdxImgWithQuery);
             }
-
-            @Override
-            public DownloadedBytes fetchBytes(String url, long maxBytes, int timeoutSeconds) throws IOException {
-                if (url.equals("https://web.archive.org/web/20180803005454im_/" + cdxImgWithQuery)) {
-                    return new DownloadedBytes(validPng, "image/png");
-                }
-                throw new IOException("HTTP 404 fetching " + url);
+            return "[]";
+        });
+        when(mockHttp.fetchBytes(anyString(), anyLong(), anyInt())).thenAnswer(inv -> {
+            String url = inv.getArgument(0);
+            if (url.equals("https://web.archive.org/web/20180803005454im_/" + cdxImgWithQuery)) {
+                return new IngestionHttpClient.DownloadedBytes(validPng, "image/png");
             }
-        };
+            throw new IOException("HTTP 404 fetching " + url);
+        });
 
         MediaPreservationService service = new MediaPreservationService(
-                createStubRepo(MediaAssetRepository.class),
+                mockMediaAssetRepo(null),
                 storage,
-                stubHttp,
+                mockHttp,
                 mediaProps,
                 new ContentExtractor(),
-                createStubRepo(PostRepository.class),
-                createStubRepo(ArchivedBodyRepository.class),
+                mockPostRepo(),
+                mockArchivedBodyRepo(),
                 new ObjectMapper()
         );
 
@@ -228,9 +221,7 @@ class MediaPreservationAndHybridHostingTest {
         blog.setBaseUrl("http://alinovruzov.com/");
         blog.setActivityStatus(ActivityStatus.ARCHIVED_ONLY);
 
-        Post post = new Post();
-        setPostId(post, 77L);
-        post.setBlog(blog);
+        Post post = postWithId(77L, blog);
         post.setWaybackUrl("https://web.archive.org/web/20180904040001/http://alinovruzov.com/2018/02/nesimi/");
 
         ArchivedBody body = new ArchivedBody();
@@ -307,20 +298,7 @@ class MediaPreservationAndHybridHostingTest {
         LocalFileMediaStorage storage = new LocalFileMediaStorage(mediaProps);
 
         List<MediaAsset> savedAssets = new ArrayList<>();
-        MediaAssetRepository mediaRepo = (MediaAssetRepository) Proxy.newProxyInstance(
-                MediaAssetRepository.class.getClassLoader(),
-                new Class<?>[]{MediaAssetRepository.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "save" -> {
-                        MediaAsset asset = (MediaAsset) args[0];
-                        savedAssets.add(asset);
-                        yield asset;
-                    }
-                    case "findByPostId" -> List.of();
-                    case "findByPostIdAndOriginalUrl", "findFirstByOriginalUrlAndStatus" -> Optional.empty();
-                    default -> null;
-                }
-        );
+        MediaAssetRepository mediaRepo = mockMediaAssetRepo(savedAssets);
 
         MediaPreservationService service = new MediaPreservationService(
                 mediaRepo,
@@ -328,8 +306,8 @@ class MediaPreservationAndHybridHostingTest {
                 new IngestionHttpClient(new IngestionProperties()),
                 mediaProps,
                 new ContentExtractor(),
-                createStubRepo(PostRepository.class),
-                createStubRepo(ArchivedBodyRepository.class),
+                mockPostRepo(),
+                mockArchivedBodyRepo(),
                 new ObjectMapper()
         );
 
@@ -337,9 +315,7 @@ class MediaPreservationAndHybridHostingTest {
         blog.setBaseUrl("https://zaurqurban.blogspot.com/");
         blog.setActivityStatus(ActivityStatus.DORMANT_LIVE);
 
-        Post post = new Post();
-        setPostId(post, 2635L);
-        post.setBlog(blog);
+        Post post = postWithId(2635L, blog);
 
         String validB64 = Base64.getEncoder().encodeToString(createTestPngBytes(644, 484));
         String bogusB64 = Base64.getEncoder().encodeToString("not-a-valid-png-payload-".repeat(12).getBytes());
@@ -369,24 +345,35 @@ class MediaPreservationAndHybridHostingTest {
         assertThat(storage.exists(storedAsset.getStorageKey())).isTrue();
     }
 
-    private void setPostId(Post post, Long id) throws Exception {
-        Field idField = Post.class.getDeclaredField("id");
-        idField.setAccessible(true);
-        idField.set(post, id);
+    private Post postWithId(Long id, Blog blog) {
+        Post post = spy(new Post());
+        doReturn(id).when(post).getId();
+        post.setBlog(blog);
+        return post;
     }
 
-    @SuppressWarnings("unchecked")
-    private <T> T createStubRepo(Class<T> iface) {
-        return (T) Proxy.newProxyInstance(
-                iface.getClassLoader(),
-                new Class<?>[]{iface},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "save" -> args[0];
-                    case "findByPostId" -> java.util.List.of();
-                    case "findByPostIdAndOriginalUrl", "findFirstByOriginalUrlAndStatus" -> Optional.empty();
-                    default -> null;
-                }
-        );
+    private MediaAssetRepository mockMediaAssetRepo(List<MediaAsset> sink) {
+        MediaAssetRepository repo = mock(MediaAssetRepository.class);
+        when(repo.save(any(MediaAsset.class))).thenAnswer(inv -> {
+            MediaAsset asset = inv.getArgument(0);
+            if (sink != null) {
+                sink.add(asset);
+            }
+            return asset;
+        });
+        return repo;
+    }
+
+    private PostRepository mockPostRepo() {
+        PostRepository repo = mock(PostRepository.class);
+        when(repo.save(any(Post.class))).thenAnswer(inv -> inv.getArgument(0));
+        return repo;
+    }
+
+    private ArchivedBodyRepository mockArchivedBodyRepo() {
+        ArchivedBodyRepository repo = mock(ArchivedBodyRepository.class);
+        when(repo.save(any(ArchivedBody.class))).thenAnswer(inv -> inv.getArgument(0));
+        return repo;
     }
 
     private byte[] createTestPngBytes(int width, int height) {

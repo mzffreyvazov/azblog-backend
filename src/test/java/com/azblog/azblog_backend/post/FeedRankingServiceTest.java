@@ -1,6 +1,5 @@
-package com.azblog.azblog_backend;
+package com.azblog.azblog_backend.post;
 
-import com.azblog.azblog_backend.post.FeedRankingService;
 import com.azblog.azblog_backend.post.FeedRankingService.Candidate;
 import org.junit.jupiter.api.Test;
 
@@ -67,8 +66,8 @@ class FeedRankingServiceTest {
     void jitterChangesDailyButStaysInRange() {
         boolean differs = false;
         for (long id = 1; id <= 50; id++) {
-            double j1 = jitter(id, day);
-            double j2 = jitter(id, day.plusDays(1));
+            double j1 = FeedRankingService.dailyJitter(id, day);
+            double j2 = FeedRankingService.dailyJitter(id, day.plusDays(1));
             assertTrue(j1 >= 0 && j1 <= 0.35);
             differs |= j1 != j2;
         }
@@ -121,7 +120,7 @@ class FeedRankingServiceTest {
             double editorial = c.featured() ? 1.0 : 0.5;
             double days = Math.max(0.0, java.time.Duration.between(c.curatedAt(), now).toSeconds() / 86_400.0);
             double freshness = 1.0 / Math.pow(1.0 + days, 0.8);
-            base[i] = 1.0 * editorial + 0.6 * freshness + jitter(c.postId(), day);
+            base[i] = 1.0 * editorial + 0.6 * freshness + FeedRankingService.dailyJitter(c.postId(), day);
         }
         boolean[] used = new boolean[n];
         java.util.Map<Long, Integer> seen = new java.util.HashMap<>();
@@ -158,15 +157,5 @@ class FeedRankingServiceTest {
             seen.merge(c.blogId(), 1, Integer::sum);
         }
         return out;
-    }
-
-    private double jitter(long id, LocalDate d) {
-        try {
-            var m = FeedRankingService.class.getDeclaredMethod("dailyJitter", long.class, LocalDate.class);
-            m.setAccessible(true);
-            return (double) m.invoke(null, id, d);
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException(e);
-        }
     }
 }

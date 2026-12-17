@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://invalid-must-use-testcontainers:5432/unused
+    username: azblog
+    password: azblog
+
+azblog:
+  backfill:
+    on-startup: false
+  ingestion:
+    schedule-enabled: false
+  media:
+    storage-dir: ${java.io.tmpdir}/azblog-test-media
+  security:
+    rate-limit:
+      login-per-minute: 50

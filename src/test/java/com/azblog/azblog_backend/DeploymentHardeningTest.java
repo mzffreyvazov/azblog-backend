@@ -1,5 +1,7 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.HostingMode;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedFilter;
@@ -13,7 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -22,6 +26,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
 class DeploymentHardeningTest {
 
     @LocalServerPort
@@ -57,6 +64,9 @@ class DeploymentHardeningTest {
     @Autowired
     private SecurityProperties securityProperties;
 
+    @Autowired
+    private IntegrationTestFixtures fixtures;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -64,6 +74,35 @@ class DeploymentHardeningTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(wac)
                 .apply(springSecurity())
                 .build();
+        fixtures.resetContentTables();
+
+        Blog eliBlog = fixtures.requireBlog("eli-novruzov");
+        Author eli = fixtures.requireAuthor("eli-novruzov");
+
+        fixtures.createPost(
+                eliBlog,
+                eli,
+                eli.getDisplayName(),
+                CurationStatus.PUBLISHED,
+                "Arxivlənmiş ədəbiyyat yazısı",
+                "Meta teq testi üçün arxiv yazısı.",
+                "Ədəbiyyat və tənqid mətni.",
+                OffsetDateTime.parse("2014-02-15T12:00:00Z"),
+                "# Arxivlənmiş ədəbiyyat yazısı\n\nOxuna bilən məqalə.",
+                true
+        );
+        fixtures.createPost(
+                eliBlog,
+                eli,
+                eli.getDisplayName(),
+                CurationStatus.PENDING,
+                "Gözləyən triage yazısı",
+                "Admin yoxlaması gözləyir.",
+                "Gözləyən məqalə mətni.",
+                OffsetDateTime.parse("2014-02-16T12:00:00Z"),
+                "# Gözləyən triage yazısı\n\nGözləmədə olan mətn.",
+                true
+        );
     }
 
     @Test

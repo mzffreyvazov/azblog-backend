@@ -1,5 +1,7 @@
 package com.azblog.azblog_backend;
 
+import com.azblog.azblog_backend.author.Author;
+import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.post.CurationStatus;
 import com.azblog.azblog_backend.post.FeedPage;
 import com.azblog.azblog_backend.post.Post;
@@ -9,12 +11,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
 @Transactional
 class TriageWorkflowTest {
 
@@ -44,6 +51,9 @@ class TriageWorkflowTest {
     @Autowired
     private PostRepository postRepository;
 
+    @Autowired
+    private IntegrationTestFixtures fixtures;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -51,23 +61,62 @@ class TriageWorkflowTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(wac)
                 .apply(springSecurity())
                 .build();
+        fixtures.resetContentTables();
+
+        Blog eliBlog = fixtures.requireBlog("eli-novruzov");
+        Blog rasionalBlog = fixtures.requireBlog("rasional");
+        Author eli = fixtures.requireAuthor("eli-novruzov");
+        Author ilkin = fixtures.requireAuthor("ilkin-huseynli");
+
+        OffsetDateTime base = OffsetDateTime.parse("2014-06-01T10:00:00Z");
+        for (int i = 0; i < 32; i++) {
+            Author author = (i % 2 == 0) ? eli : ilkin;
+            Blog blog = (i % 2 == 0) ? eliBlog : rasionalBlog;
+            fixtures.createPost(
+                    blog,
+                    author,
+                    author.getDisplayName(),
+                    CurationStatus.PENDING,
+                    "Gözləyən yazı #" + i,
+                    "Triage gözləyən qısa təsvir.",
+                    "Triage gözləyən məqalənin mətni #" + i + ".",
+                    base.plusDays(i),
+                    "# Gözləyən yazı #" + i + "\n\nOxuna bilən arxiv mətni.",
+                    true
+            );
+        }
+
+        for (int i = 0; i < 3; i++) {
+            Author author = (i % 2 == 0) ? eli : ilkin;
+            fixtures.createPost(
+                    eliBlog,
+                    author,
+                    author.getDisplayName(),
+                    CurationStatus.PUBLISHED,
+                    "Dərc olunmuş yazı #" + i,
+                    "Tarix və ədəbiyyat qeydi.",
+                    "Tarix və ədəbiyyat mətni #" + i + ".",
+                    base.plusDays(40 + i),
+                    "# Dərc olunmuş yazı #" + i + "\n\nOxuna bilən məqalə mətni.",
+                    true
+            );
+        }
     }
 
     @Test
     void triagePageIsPaginatedAndRendersQuickly() throws Exception {
         FeedPage page1 = triageService.getPostsPage(CurationStatus.PENDING, null, 1);
         assertThat(page1.posts().size()).isLessThanOrEqualTo(TriageService.DEFAULT_PAGE_SIZE);
+        assertThat(page1.totalPages()).isEqualTo(2);
 
         mockMvc.perform(get("/admin/triage").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("authorFilterTrigger")))
                 .andExpect(content().string(containsString("data-status-tab=\"PENDING\"")));
 
-        if (page1.totalPages() > 1) {
-            mockMvc.perform(get("/admin/triage").param("page", "2").with(user("admin").roles("ADMIN")))
-                    .andExpect(status().isOk())
-                    .andExpect(content().string(containsString("Səhifə 2 / " + page1.totalPages())));
-        }
+        mockMvc.perform(get("/admin/triage").param("page", "2").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Səhifə 2 / " + page1.totalPages())));
     }
 
     @Test
@@ -146,8 +195,6 @@ class TriageWorkflowTest {
         assertThat(readablePublished).isNotEmpty();
         Long postId = readablePublished.get(0);
 
-        // Public reader view (even with fromTriage=1) must NOT render the admin triage bar or taxonomy editor
-        // for anonymous visitors, while keeping the public bookmark button visible.
         mockMvc.perform(get("/posts/{id}", postId)
                         .param("fromTriage", "1")
                         .param("status", "PUBLISHED"))
@@ -157,7 +204,6 @@ class TriageWorkflowTest {
                 .andExpect(content().string(not(containsString("readerTopicsForm"))))
                 .andExpect(content().string(not(containsString("readerTagsForm"))));
 
-        // Admin triage reader view renders both inline topic and tag editors.
         mockMvc.perform(get("/posts/{id}", postId)
                         .with(user("admin").roles("ADMIN"))
                         .param("fromTriage", "1")
@@ -167,7 +213,6 @@ class TriageWorkflowTest {
                 .andExpect(content().string(containsString("readerTopicsForm")))
                 .andExpect(content().string(containsString("readerTagsForm")));
 
-        // AJAX topic update returns topicItems for live chip updates
         mockMvc.perform(post("/admin/triage/{id}/topics", postId)
                         .with(user("admin").roles("ADMIN"))
                         .with(csrf())
@@ -177,7 +222,6 @@ class TriageWorkflowTest {
                 .andExpect(jsonPath("$.ok").value(true))
                 .andExpect(jsonPath("$.topicItems.length()").value(2));
 
-        // AJAX raw tag update deduplicates and persists tags
         mockMvc.perform(post("/admin/triage/{id}/tags", postId)
                         .with(user("admin").roles("ADMIN"))
                         .with(csrf())

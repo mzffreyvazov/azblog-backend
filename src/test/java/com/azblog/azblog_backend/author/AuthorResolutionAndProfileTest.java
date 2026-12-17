@@ -1,20 +1,18 @@
-package com.azblog.azblog_backend;
+package com.azblog.azblog_backend.author;
 
-import com.azblog.azblog_backend.author.Author;
-import com.azblog.azblog_backend.author.AuthorRepository;
-import com.azblog.azblog_backend.author.AuthorResolutionService;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.ingestion.ContentExtractor;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class AuthorResolutionAndProfileTest {
 
@@ -54,37 +52,25 @@ class AuthorResolutionAndProfileTest {
         assertThat(service.resolveForPost("briadmin", bri)).isNull();
     }
 
-    @SuppressWarnings("unchecked")
     private AuthorRepository createInMemoryAuthorRepo(List<Author> store, AtomicLong seq) {
-        return (AuthorRepository) Proxy.newProxyInstance(
-                AuthorRepository.class.getClassLoader(),
-                new Class<?>[]{AuthorRepository.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "save" -> {
-                        Author author = (Author) args[0];
-                        if (author.getId() == null) {
-                            setId(author, seq.getAndIncrement());
-                            store.add(author);
-                        }
-                        yield author;
-                    }
-                    case "findBySlug" -> {
-                        String slug = (String) args[0];
-                        yield store.stream().filter(a -> slug.equals(a.getSlug())).findFirst();
-                    }
-                    case "existsBySlug" -> {
-                        String slug = (String) args[0];
-                        yield store.stream().anyMatch(a -> slug.equals(a.getSlug()));
-                    }
-                    case "findAllByOrderByDisplayNameAsc" -> List.copyOf(store);
-                    default -> Optional.empty();
-                }
-        );
-    }
-
-    private void setId(Author author, Long id) throws Exception {
-        Field field = Author.class.getDeclaredField("id");
-        field.setAccessible(true);
-        field.set(author, id);
+        AuthorRepository repo = mock(AuthorRepository.class);
+        when(repo.save(any(Author.class))).thenAnswer(inv -> {
+            Author author = inv.getArgument(0);
+            if (author.getId() == null) {
+                author.setId(seq.getAndIncrement());
+                store.add(author);
+            }
+            return author;
+        });
+        when(repo.findBySlug(anyString())).thenAnswer(inv -> {
+            String slug = inv.getArgument(0);
+            return store.stream().filter(a -> slug.equals(a.getSlug())).findFirst();
+        });
+        when(repo.existsBySlug(anyString())).thenAnswer(inv -> {
+            String slug = inv.getArgument(0);
+            return store.stream().anyMatch(a -> slug.equals(a.getSlug()));
+        });
+        when(repo.findAllByOrderByDisplayNameAsc()).thenAnswer(inv -> List.copyOf(store));
+        return repo;
     }
 }

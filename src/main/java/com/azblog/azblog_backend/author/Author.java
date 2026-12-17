@@ -61,6 +61,10 @@ public class Author {
         return id;
     }
 
+    void setId(Long id) {
+        this.id = id;
+    }
+
     public String getDisplayName() {
         return displayName;
     }

@@ -1,13 +1,10 @@
-package com.azblog.azblog_backend;
+package com.azblog.azblog_backend.link;
 
-import com.azblog.azblog_backend.link.PostLinkRepository;
 import com.azblog.azblog_backend.link.PostLinkRepository.LinkView;
-import com.azblog.azblog_backend.link.PostLinkService;
 import com.azblog.azblog_backend.post.LinkRewrite;
 import com.azblog.azblog_backend.post.MarkdownRendererService;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Method;
 import java.net.URI;
 import java.util.List;
 
@@ -93,50 +90,35 @@ class CrossLinkTest {
     }
 
     @Test
-    void waybackAvailabilityParsingAndSsrfGuard() throws Exception {
-        Class<?> c = Class.forName("com.azblog.azblog_backend.link.ExternalLinkCheckService");
-        Method parse = c.getDeclaredMethod("parseWaybackAvailability", String.class);
-        parse.setAccessible(true);
+    void waybackAvailabilityParsingAndSsrfGuard() {
         String ok = "{\"archived_snapshots\":{\"closest\":{\"status\":\"200\",\"available\":true,"
                 + "\"url\":\"http://web.archive.org/web/20120101/http://x.example/\",\"timestamp\":\"20120101\"}}}";
-        assertEquals("https://web.archive.org/web/20120101/http://x.example/", parse.invoke(null, ok));
-        assertNull(parse.invoke(null, "{\"archived_snapshots\":{}}"));
+        assertEquals("https://web.archive.org/web/20120101/http://x.example/",
+                ExternalLinkCheckService.parseWaybackAvailability(ok));
+        assertNull(ExternalLinkCheckService.parseWaybackAvailability("{\"archived_snapshots\":{}}"));
 
-        Method dead = c.getDeclaredMethod("isDead", Integer.class);
-        dead.setAccessible(true);
-        assertTrue((boolean) dead.invoke(null, (Integer) null));
-        assertTrue((boolean) dead.invoke(null, 404));
-        assertTrue((boolean) dead.invoke(null, 503));
-        assertFalse((boolean) dead.invoke(null, 403));
-        assertFalse((boolean) dead.invoke(null, 999));
-        assertFalse((boolean) dead.invoke(null, 200));
+        assertTrue(ExternalLinkCheckService.isDead(null));
+        assertTrue(ExternalLinkCheckService.isDead(404));
+        assertTrue(ExternalLinkCheckService.isDead(503));
+        assertFalse(ExternalLinkCheckService.isDead(403));
+        assertFalse(ExternalLinkCheckService.isDead(999));
+        assertFalse(ExternalLinkCheckService.isDead(200));
 
-        Method safe = c.getDeclaredMethod("isSafePublicHost", URI.class);
-        safe.setAccessible(true);
-        assertFalse((boolean) safe.invoke(null, URI.create("http://127.0.0.1/admin")));
-        assertFalse((boolean) safe.invoke(null, URI.create("http://192.168.1.10/")));
-        assertFalse((boolean) safe.invoke(null, URI.create("ftp://example.com/")));
+        assertFalse(ExternalLinkCheckService.isSafePublicHost(URI.create("http://127.0.0.1/admin")));
+        assertFalse(ExternalLinkCheckService.isSafePublicHost(URI.create("http://192.168.1.10/")));
+        assertFalse(ExternalLinkCheckService.isSafePublicHost(URI.create("ftp://example.com/")));
 
-        Method cdx = c.getDeclaredMethod("parseWaybackCdx", String.class);
-        cdx.setAccessible(true);
         assertEquals("https://web.archive.org/web/20210415120000/https://azlogos.eu/yayi-olmayan-il/",
-                cdx.invoke(null, "[[\"timestamp\",\"original\"],[\"20210415120000\",\"https://azlogos.eu/yayi-olmayan-il/\"]]"));
-        assertNull(cdx.invoke(null, "[]"));
+                ExternalLinkCheckService.parseWaybackCdx(
+                        "[[\"timestamp\",\"original\"],[\"20210415120000\",\"https://azlogos.eu/yayi-olmayan-il/\"]]"));
+        assertNull(ExternalLinkCheckService.parseWaybackCdx("[]"));
 
-        Method toAscii = c.getDeclaredMethod("toSafeAsciiUri", String.class);
-        toAscii.setAccessible(true);
-        URI u = (URI) toAscii.invoke(null, "https://rasional.org/özünənəzarət");
+        URI u = ExternalLinkCheckService.toSafeAsciiUri("https://rasional.org/özünənəzarət");
         assertNotNull(u);
         assertEquals("rasional.org", u.getHost());
     }
 
     private LinkRewrite rewrite(LinkView v) {
-        try {
-            Method m = PostLinkService.class.getDeclaredMethod("rewrite", LinkView.class, String.class);
-            m.setAccessible(true);
-            return (LinkRewrite) m.invoke(null, v, v.originalUrl());
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException(e);
-        }
+        return PostLinkService.rewrite(v, v.originalUrl());
     }
 }
