@@ -18,10 +18,17 @@ public class CacheConfig {
 
     public static final String DAILY_RANKED_FEED = "dailyRankedFeed";
     public static final String PUBLIC_TOPIC_SUMMARIES = "publicTopicSummaries";
+    public static final String SITEMAP_XML = "sitemapXml";
+    public static final String RSS_FEED_XML = "rssFeedXml";
 
     @Bean
     public CacheManager cacheManager() {
-        CaffeineCacheManager manager = new CaffeineCacheManager(DAILY_RANKED_FEED, PUBLIC_TOPIC_SUMMARIES);
+        CaffeineCacheManager manager = new CaffeineCacheManager(
+                DAILY_RANKED_FEED,
+                PUBLIC_TOPIC_SUMMARIES,
+                SITEMAP_XML,
+                RSS_FEED_XML
+        );
         manager.setCaffeine(Caffeine.newBuilder()
                 .maximumSize(256)
                 .expireAfterWrite(Duration.ofMinutes(10)));

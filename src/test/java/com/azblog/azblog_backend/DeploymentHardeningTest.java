@@ -131,8 +131,8 @@ class DeploymentHardeningTest {
 
     @Test
     void formLoginAndHttpBasicAuthenticateAdmin() throws Exception {
-        String adminUser = securityProperties.getAdminUsername();
-        String adminPass = securityProperties.getAdminPassword();
+        String adminUser = securityProperties.adminUsername();
+        String adminPass = securityProperties.adminPassword();
 
         mockMvc.perform(post("/admin/login")
                         .with(csrf())
@@ -197,19 +197,15 @@ class DeploymentHardeningTest {
         mockMvc.perform(get("/actuator/beans").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isForbidden());
 
-        SecurityProperties strict = new SecurityProperties();
-        strict.setRequireStrongPassword(true);
-        strict.setAdminPassword("azblog-dev-change-me");
-        assertThatThrownBy(strict::validate).isInstanceOf(IllegalStateException.class);
+        SecurityProperties badDefault = new SecurityProperties("admin", "azblog-dev-change-me", true);
+        assertThatThrownBy(badDefault::validate).isInstanceOf(IllegalStateException.class);
 
-        strict.setAdminPassword("short");
-        assertThatThrownBy(strict::validate).isInstanceOf(IllegalStateException.class);
+        SecurityProperties badShort = new SecurityProperties("admin", "short", true);
+        assertThatThrownBy(badShort::validate).isInstanceOf(IllegalStateException.class);
 
-        strict.setAdminPassword("correct-horse-battery-staple-42");
-        strict.validate();
+        new SecurityProperties("admin", "correct-horse-battery-staple-42", true).validate();
 
-        strict.setAdminPassword("$2a$10$7EqJtq98hPqEX7fNZaFWoOHiH1wX9f2V1hE9T8a9eP1wO5Y8v8lW.");
-        strict.validate();
+        new SecurityProperties("admin", "$2a$10$7EqJtq98hPqEX7fNZaFWoOHiH1wX9f2V1hE9T8a9eP1wO5Y8v8lW.", true).validate();
     }
 
     @Test
@@ -219,7 +215,12 @@ class DeploymentHardeningTest {
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "SAMEORIGIN"))
                 .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
-                .andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")));
+                .andExpect(header().string("Content-Security-Policy", containsString("default-src 'self'")))
+                .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+                .andExpect(header().string("Content-Security-Policy", containsString("form-action 'self'")))
+                .andExpect(header().string("Content-Security-Policy", containsString("frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com")))
+                .andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
+                .andExpect(header().string("Content-Security-Policy", not(containsString("'unsafe-inline'"))));
     }
 
     @Test

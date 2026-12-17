@@ -8,6 +8,7 @@ import com.azblog.azblog_backend.security.SecurityProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -33,7 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(BookmarkApiController.class)
-@Import({SecurityConfig.class, SecurityProperties.class, RateLimitProperties.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@EnableConfigurationProperties({SecurityProperties.class, RateLimitProperties.class})
 class BookmarkApiControllerWebMvcTest {
 
     @Autowired
@@ -81,6 +83,7 @@ class BookmarkApiControllerWebMvcTest {
                 .andExpect(content().json("[]"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "SAMEORIGIN"))
+                .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
                 .andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")));
 
         ArgumentCaptor<List<Long>> captor = ArgumentCaptor.forClass(List.class);

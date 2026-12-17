@@ -87,7 +87,7 @@ public class SourceSeeder implements ApplicationRunner {
         ActivityStatus activityStatus = rawActivityStatus != null
                 ? ActivityStatus.valueOf(rawActivityStatus)
                 : (hostingMode == HostingMode.ARCHIVED_MIRROR ? ActivityStatus.ARCHIVED_ONLY : ActivityStatus.ACTIVE);
-        LocalDate mirrorBeforeDate = getLocalDate(map, hostingProperties.getMirrorBeforeDate(),
+        LocalDate mirrorBeforeDate = getLocalDate(map, hostingProperties.mirrorBeforeDate(),
                 "mirror_before_date", "mirrorBeforeDate");
         boolean requiresTriage = getBoolean(map, false, "requires_triage", "requiresTriage");
         ExtractionConfig extractionConfig = parseExtractionConfig(map);

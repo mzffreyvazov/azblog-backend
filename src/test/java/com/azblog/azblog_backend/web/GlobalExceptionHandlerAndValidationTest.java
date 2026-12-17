@@ -64,11 +64,11 @@ class GlobalExceptionHandlerAndValidationTest {
 
     @Test
     void configurationPropertiesEnforceBeanValidationConstraints() {
-        HostingProperties validHosting = new HostingProperties();
+        HostingProperties validHosting = HostingProperties.defaults();
         IngestionProperties validIngestion = new IngestionProperties();
         MediaProperties validMedia = new MediaProperties();
-        RateLimitProperties validRateLimit = new RateLimitProperties();
-        SecurityProperties validSecurity = new SecurityProperties();
+        RateLimitProperties validRateLimit = RateLimitProperties.defaults();
+        SecurityProperties validSecurity = SecurityProperties.defaults();
 
         assertThat(validator.validate(validHosting)).isEmpty();
         assertThat(validator.validate(validIngestion)).isEmpty();
@@ -81,8 +81,13 @@ class GlobalExceptionHandlerAndValidationTest {
         badIngestion.setHttpTimeoutSeconds(500);
         assertThat(validator.validate(badIngestion)).hasSize(2);
 
-        SecurityProperties badSecurity = new SecurityProperties();
-        badSecurity.setAdminPassword("   ");
+        HostingProperties badHosting = new HostingProperties(null, "");
+        assertThat(validator.validate(badHosting)).isNotEmpty();
+
+        RateLimitProperties badRateLimit = new RateLimitProperties(true, 0, 0, 150, 300, 10);
+        assertThat(validator.validate(badRateLimit)).hasSize(3);
+
+        SecurityProperties badSecurity = new SecurityProperties("admin", "   ", false);
         assertThat(validator.validate(badSecurity)).isNotEmpty();
 
         BookmarkApiController.BatchRequest oversized = new BookmarkApiController.BatchRequest(

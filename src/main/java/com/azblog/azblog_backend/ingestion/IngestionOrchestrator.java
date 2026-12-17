@@ -80,7 +80,12 @@ public class IngestionOrchestrator {
         this.transactionTemplate = transactionTemplate;
     }
 
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public synchronized List<IngestionResult> ingestAll() {
         List<Blog> blogs = blogRepository.findAllByOrderByNameAsc();
         List<IngestionResult> results = new ArrayList<>(blogs.size());
@@ -90,7 +95,12 @@ public class IngestionOrchestrator {
         return results;
     }
 
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public synchronized List<IngestionResult> ingestActiveBlogs() {
         List<Blog> activeBlogs = blogRepository.findAllByOrderByNameAsc().stream()
                 .filter(blog -> blog.getActivityStatus() == ActivityStatus.ACTIVE)
@@ -102,7 +112,12 @@ public class IngestionOrchestrator {
         return results;
     }
 
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public synchronized IngestionResult ingestBlog(Long blogId) {
         return ingestBlog(blogId, properties.getMaxPostsPerRun());
     }
@@ -110,7 +125,12 @@ public class IngestionOrchestrator {
     /**
      * Ingests a single blog with an optional limit override ({@code maxPosts <= 0} fetches all available posts).
      */
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public synchronized IngestionResult ingestBlog(Long blogId, int maxPosts) {
         Blog blog = blogRepository.findById(blogId)
                 .orElseThrow(() -> new ResourceNotFoundException("Blog not found: " + blogId));
@@ -120,7 +140,12 @@ public class IngestionOrchestrator {
     /**
      * Re-normalizes author names and re-evaluates noteworthy flags for all existing posts in the database.
      */
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public synchronized int refreshExistingMetadata() {
         List<Post> posts = postRepository.findAllWithBlog();
         List<Long> triagePostIds = posts.stream()

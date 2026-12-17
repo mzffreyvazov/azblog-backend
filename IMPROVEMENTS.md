@@ -169,22 +169,22 @@
 ## P3 — Defense-in-Depth, SEO & Ops Polish
 
 ### 16. Strict Content-Security-Policy (`script-src 'self'`)
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Where:** `security/SecurityConfig.java`, `templates/fragments/layout.html`, `post-card.html`, `triage.html`, `reader.html`, `authors/index.html`
 - **Action items:**
-  - [ ] Move inline `<script>` blocks and inline `onclick`/`onerror` attributes into static JS files under `static/js/`.
-  - [ ] Tighten CSP in `SecurityConfig` to enforce `default-src 'self'`, `script-src 'self'`, `form-action 'self'`, and allowlisted `frame-src` (YouTube-nocookie, Vimeo, Dailymotion).
+  - [x] Move inline `<script>` blocks and inline `onclick`/`onerror` attributes into static JS files under `static/js/`.
+  - [x] Tighten CSP in `SecurityConfig` to enforce `default-src 'self'`, `script-src 'self'`, `form-action 'self'`, and allowlisted `frame-src` (YouTube-nocookie, Vimeo, Dailymotion).
 
 ### 17. Dynamic `/sitemap.xml` & Public `/feed.xml`
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done
 - **Action items:**
-  - [ ] Add a cached `GET /sitemap.xml` listing `/`, `/authors`, `/authors/{slug}`, and all public mirrored `/posts/{id}` with `<lastmod>`.
-  - [ ] Add a `GET /feed.xml` RSS/Atom feed of recently curated public posts.
+  - [x] Add a cached `GET /sitemap.xml` listing `/`, `/authors`, `/authors/{slug}`, and all public mirrored `/posts/{id}` with `<lastmod>`.
+  - [x] Add a `GET /feed.xml` RSS/Atom feed of recently curated public posts.
 
 ### 18. Observability, Media CDN, Immutable Properties & Hygiene
-- **Status:** ⏳ Planned
+- **Status:** ✅ Done (CDN custom domain deferred to infra setup)
 - **Action items:**
-  - [ ] Enable Spring Boot structured JSON logging (`logging.structured.format.console: ecs` or `logstash`) and `management.endpoint.health.probes.enabled: true` in `application-prod.yml`.
-  - [ ] Migrate simple `*Properties` classes to immutable `@Validated` Java records.
+  - [x] Enable Spring Boot structured JSON logging (`logging.structured.format.console: ecs` or `logstash`) and `management.endpoint.health.probes.enabled: true` in `application-prod.yml`.
+  - [x] Migrate simple `*Properties` classes to immutable `@Validated` Java records.
   - [ ] Serve production S3/R2 media via a public CDN custom domain (Cloudflare R2 / CloudFront) instead of `302` presigned redirects in `MediaController` (also avoids leaking raw S3 `NoSuchKey` XML on nonexistent keys).
-  - [ ] Rename `src/main/resources/static/images/placeholders/banner-iamge-5.jpeg` to `banner-image-5.jpeg`.
+  - [x] Rename `src/main/resources/static/images/placeholders/banner-iamge-5.jpeg` to `banner-image-5.jpeg`.

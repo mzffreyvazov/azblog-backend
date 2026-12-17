@@ -24,6 +24,19 @@ public class SecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
+    public static final String CONTENT_SECURITY_POLICY =
+            "default-src 'self'; "
+                    + "script-src 'self'; "
+                    + "style-src 'self' https://fonts.googleapis.com; "
+                    + "font-src 'self' https://fonts.gstatic.com; "
+                    + "img-src 'self' https: data:; "
+                    + "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com; "
+                    + "connect-src 'self'; "
+                    + "object-src 'none'; "
+                    + "base-uri 'self'; "
+                    + "form-action 'self'; "
+                    + "frame-ancestors 'self'";
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -32,14 +45,14 @@ public class SecurityConfig {
     @Bean
     public UserDetailsService userDetailsService(SecurityProperties props, PasswordEncoder passwordEncoder) {
         props.validate();
-        String rawPassword = props.getAdminPassword().trim();
-        if (!props.isRequireStrongPassword() && "azblog-dev-change-me".equals(rawPassword)) {
+        String rawPassword = props.adminPassword().trim();
+        if (!props.requireStrongPassword() && "azblog-dev-change-me".equals(rawPassword)) {
             log.warn("Using default development ADMIN_PASSWORD; set ADMIN_PASSWORD and prod profile before deployment.");
         }
         String encoded = props.isBcryptHash(rawPassword)
                 ? rawPassword
                 : passwordEncoder.encode(rawPassword);
-        UserDetails admin = User.withUsername(props.getAdminUsername().trim())
+        UserDetails admin = User.withUsername(props.adminUsername().trim())
                 .password(encoded)
                 .roles("ADMIN")
                 .build();
@@ -95,7 +108,7 @@ public class SecurityConfig {
                                 .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                         .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
                         .contentSecurityPolicy(csp -> csp
-                                .policyDirectives("base-uri 'self'; object-src 'none'; frame-ancestors 'self'"))
+                                .policyDirectives(CONTENT_SECURITY_POLICY))
                 );
 
         return http.build();

@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.security;
 
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.Locale;
@@ -10,7 +11,11 @@ import java.util.regex.Pattern;
 
 @Validated
 @ConfigurationProperties(prefix = "azblog.security")
-public class SecurityProperties {
+public record SecurityProperties(
+        @NotBlank @DefaultValue("admin") String adminUsername,
+        @NotBlank @DefaultValue("azblog-dev-change-me") String adminPassword,
+        @DefaultValue("false") boolean requireStrongPassword
+) {
 
     private static final Pattern BCRYPT_PATTERN = Pattern.compile("^\\$2[aby]\\$\\d{2}\\$.{53}$");
     private static final Set<String> WEAK_PASSWORDS = Set.of(
@@ -23,34 +28,8 @@ public class SecurityProperties {
             "azblog-dev-change-me"
     );
 
-    @NotBlank
-    private String adminUsername = "admin";
-    @NotBlank
-    private String adminPassword = "azblog-dev-change-me";
-    private boolean requireStrongPassword = false;
-
-    public String getAdminUsername() {
-        return adminUsername;
-    }
-
-    public void setAdminUsername(String adminUsername) {
-        this.adminUsername = adminUsername;
-    }
-
-    public String getAdminPassword() {
-        return adminPassword;
-    }
-
-    public void setAdminPassword(String adminPassword) {
-        this.adminPassword = adminPassword;
-    }
-
-    public boolean isRequireStrongPassword() {
-        return requireStrongPassword;
-    }
-
-    public void setRequireStrongPassword(boolean requireStrongPassword) {
-        this.requireStrongPassword = requireStrongPassword;
+    public static SecurityProperties defaults() {
+        return new SecurityProperties("admin", "azblog-dev-change-me", false);
     }
 
     public boolean isBcryptHash(String raw) {

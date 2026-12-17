@@ -2476,3 +2476,14 @@ a {
     flex-direction: column;
   }
 }
+
+.post-media img.is-hidden,
+.media-placeholder.is-hidden {
+  display: none;
+}
+
+.saved-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+}

@@ -19,8 +19,7 @@ class RateLimitFilterTest {
 
     @Test
     void loginEndpointThrottlesAfterLimitAndRecoversOverTime() throws Exception {
-        RateLimitProperties props = new RateLimitProperties();
-        props.setLoginPerMinute(2);
+        RateLimitProperties props = new RateLimitProperties(true, 2, 30, 150, 300, 10_000);
 
         AtomicLong nowMillis = new AtomicLong(1_700_000_000_000L);
         Clock mutableClock = new Clock() {
@@ -80,8 +79,7 @@ class RateLimitFilterTest {
 
     @Test
     void apiEndpointReturnsJson429AndStaticAssetsBypassLimiter() throws Exception {
-        RateLimitProperties props = new RateLimitProperties();
-        props.setSearchApiPerMinute(1);
+        RateLimitProperties props = new RateLimitProperties(true, 5, 1, 150, 300, 10_000);
 
         RateLimitFilter filter = new RateLimitFilter(props, Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000L), ZoneOffset.UTC));
         FilterChain chain = mock(FilterChain.class);
@@ -111,9 +109,7 @@ class RateLimitFilterTest {
 
     @Test
     void authorizationHeaderUsesStrictLoginBucketAcrossRoutes() throws Exception {
-        RateLimitProperties props = new RateLimitProperties();
-        props.setLoginPerMinute(2);
-        props.setPublicPerMinute(150);
+        RateLimitProperties props = new RateLimitProperties(true, 2, 30, 150, 300, 10_000);
 
         RateLimitFilter filter = new RateLimitFilter(props, Clock.fixed(Instant.ofEpochMilli(1_700_000_000_000L), ZoneOffset.UTC));
         FilterChain chain = mock(FilterChain.class);
@@ -140,9 +136,7 @@ class RateLimitFilterTest {
 
     @Test
     void caffeineCacheBoundsEntriesWithoutWipingAllBucketsAndExpiresIdleKeys() throws Exception {
-        RateLimitProperties props = new RateLimitProperties();
-        props.setLoginPerMinute(1);
-        props.setMaxTrackedKeys(3);
+        RateLimitProperties props = new RateLimitProperties(true, 1, 30, 150, 300, 3);
 
         AtomicLong nowMillis = new AtomicLong(1_700_000_000_000L);
         Clock mutableClock = new Clock() {

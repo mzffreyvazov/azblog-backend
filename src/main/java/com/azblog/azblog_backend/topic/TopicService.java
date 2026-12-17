@@ -237,7 +237,11 @@ public class TopicService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public Post updateManualTopics(Long postId, List<String> topicSlugs) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
@@ -273,7 +277,11 @@ public class TopicService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public void resetToRuleClassification(Long postId) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));
@@ -285,7 +293,11 @@ public class TopicService {
         classifyAndSave(post, false);
     }
 
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true, condition = "#result > 0")
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true, condition = "#result > 0")
     public int classifyMissingPosts() {
         int classified = 0;
         long afterId = 0L;
@@ -318,7 +330,11 @@ public class TopicService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public int reclassifyAllRuleBasedPosts() {
         List<Post> posts = postRepository.findAllWithBlog();
         return classifyAndSaveBatch(posts, true);

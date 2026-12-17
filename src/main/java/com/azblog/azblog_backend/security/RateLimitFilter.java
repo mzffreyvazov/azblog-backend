@@ -39,7 +39,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.properties = properties;
         this.clock = clock;
         this.buckets = Caffeine.newBuilder()
-                .maximumSize(Math.max(1, properties.getMaxTrackedKeys()))
+                .maximumSize(Math.max(1, properties.maxTrackedKeys()))
                 .expireAfterAccess(Duration.ofMinutes(5))
                 .ticker(() -> clock.millis() * 1_000_000L)
                 .build();
@@ -49,7 +49,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        if (!properties.isEnabled()) {
+        if (!properties.enabled()) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -101,7 +101,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         // Any request carrying an Authorization header (e.g. HTTP Basic brute-force) shares the login bucket.
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && !authHeader.isBlank()) {
-            return new BucketSpec("login", properties.getLoginPerMinute());
+            return new BucketSpec("login", properties.loginPerMinute());
         }
 
         String path = request.getRequestURI();
@@ -117,21 +117,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return null;
         }
         if ("POST".equalsIgnoreCase(request.getMethod()) && "/admin/login".equals(path)) {
-            return new BucketSpec("login", properties.getLoginPerMinute());
+            return new BucketSpec("login", properties.loginPerMinute());
         }
         if (path.startsWith("/api/")) {
-            return new BucketSpec("api", properties.getSearchApiPerMinute());
+            return new BucketSpec("api", properties.searchApiPerMinute());
         }
         if ("/".equals(path)) {
             String q = request.getParameter("q");
             if (q != null && !q.isBlank()) {
-                return new BucketSpec("search", properties.getSearchApiPerMinute());
+                return new BucketSpec("search", properties.searchApiPerMinute());
             }
         }
         if (path.startsWith("/media/")) {
-            return new BucketSpec("media", properties.getMediaPerMinute());
+            return new BucketSpec("media", properties.mediaPerMinute());
         }
-        return new BucketSpec("public", properties.getPublicPerMinute());
+        return new BucketSpec("public", properties.publicPerMinute());
     }
 
     /**

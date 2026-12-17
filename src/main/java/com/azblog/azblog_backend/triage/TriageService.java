@@ -180,7 +180,12 @@ public class TriageService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {CacheConfig.DAILY_RANKED_FEED, CacheConfig.PUBLIC_TOPIC_SUMMARIES}, allEntries = true)
+    @CacheEvict(cacheNames = {
+            CacheConfig.DAILY_RANKED_FEED,
+            CacheConfig.PUBLIC_TOPIC_SUMMARIES,
+            CacheConfig.SITEMAP_XML,
+            CacheConfig.RSS_FEED_XML
+    }, allEntries = true)
     public Post updateStatus(Long postId, CurationStatus newStatus, String curatorNote) {
         Post post = postRepository.findByIdWithBlog(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post not found: " + postId));

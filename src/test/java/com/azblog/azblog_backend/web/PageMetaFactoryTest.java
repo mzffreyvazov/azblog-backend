@@ -4,6 +4,7 @@ import com.azblog.azblog_backend.blog.HostingProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,8 +13,7 @@ class PageMetaFactoryTest {
 
     @Test
     void forFeedSafelyEncodesCurlyBracesAndAzerbaijaniQueryCharacters() {
-        HostingProperties props = new HostingProperties();
-        props.setPublicBaseUrl("https://azblog.az");
+        HostingProperties props = new HostingProperties(LocalDate.of(2015, 1, 1), "https://azblog.az");
         PageMetaFactory factory = new PageMetaFactory(
                 props,
                 new PlaceholderBannerService(List.of("/images/placeholders/banner-image-1.jpeg"))

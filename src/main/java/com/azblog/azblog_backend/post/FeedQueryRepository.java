@@ -462,6 +462,139 @@ public class FeedQueryRepository {
         }
     }
 
+    /**
+     * Fetches lightweight IDs and timestamps for public mirrored posts included in {@code /sitemap.xml}.
+     */
+    public List<SitemapPostRow> findSitemapMirroredPosts() {
+        String sql = """
+                SELECT p.id AS post_id,
+                       COALESCE(p.curated_at, p.published_at, p.created_at) AS last_modified
+                FROM posts p
+                JOIN blogs b ON b.id = p.blog_id
+                LEFT JOIN archived_bodies ab ON ab.post_id = p.id
+                WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                  AND\s""" + IS_MIRRORED_SQL + """
+                ORDER BY COALESCE(p.curated_at, p.published_at, p.created_at) DESC NULLS LAST, p.id DESC
+                """;
+        return jdbc.query(sql, (rs, i) -> new SitemapPostRow(
+                rs.getLong("post_id"),
+                rs.getObject("last_modified", OffsetDateTime.class)
+        ));
+    }
+
+    /**
+     * Fetches public author slugs and their latest publication/curation timestamps for {@code /sitemap.xml}.
+     */
+    public List<SitemapAuthorRow> findSitemapAuthors() {
+        String sql = """
+                SELECT a.slug AS slug,
+                       MAX(COALESCE(p.curated_at, p.published_at, p.created_at)) AS last_modified
+                FROM authors a
+                JOIN posts p ON p.author_id = a.id
+                WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                  AND a.slug IS NOT NULL AND TRIM(a.slug) <> ''
+                GROUP BY a.id, a.slug
+                ORDER BY a.slug ASC
+                """;
+        return jdbc.query(sql, (rs, i) -> new SitemapAuthorRow(
+                rs.getString("slug"),
+                rs.getObject("last_modified", OffsetDateTime.class)
+        ));
+    }
+
+    /**
+     * Fetches recently curated public posts for {@code /feed.xml} without selecting {@code posts.raw_text}.
+     */
+    public List<RssFeedPostRow> findRecentPublicPostsForRss(int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        String sql = """
+                SELECT p.id AS post_id,
+                       p.title AS title,
+                       p.canonical_url AS canonical_url,
+                       p.wayback_url AS wayback_url,
+                       p.author AS raw_author,
+                       p.published_at AS published_at,
+                       p.created_at AS created_at,
+                       p.curated_at AS curated_at,
+                       p.excerpt AS excerpt,
+                       b.name AS blog_name,
+                       b.hosting_mode AS blog_hosting_mode,
+                       b.author AS blog_author,
+                       b.mirror_before_date AS blog_mirror_before_date,
+                       a.display_name AS author_display_name,
+                       (ab.post_id IS NOT NULL) AS has_archived_body
+                FROM posts p
+                JOIN blogs b ON b.id = p.blog_id
+                LEFT JOIN authors a ON a.id = p.author_id
+                LEFT JOIN archived_bodies ab ON ab.post_id = p.id
+                WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                ORDER BY COALESCE(p.curated_at, p.published_at, p.created_at) DESC NULLS LAST, p.id DESC
+                LIMIT :limit
+                """;
+        return jdbc.query(sql, new MapSqlParameterSource("limit", safeLimit), (rs, i) -> {
+            HostingMode mode = PostService.resolveEffectiveHostingMode(
+                    HostingMode.valueOf(rs.getString("blog_hosting_mode")),
+                    rs.getObject("blog_mirror_before_date", LocalDate.class),
+                    rs.getObject("published_at", OffsetDateTime.class),
+                    rs.getString("wayback_url"),
+                    rs.getBoolean("has_archived_body")
+            );
+            String authorDisplayName = rs.getString("author_display_name");
+            String rawAuthor = rs.getString("raw_author");
+            String blogAuthor = rs.getString("blog_author");
+            String blogName = rs.getString("blog_name");
+            String displayAuthor = resolveDisplayAuthor(authorDisplayName, rawAuthor, blogAuthor, blogName);
+            OffsetDateTime curatedAt = rs.getObject("curated_at", OffsetDateTime.class);
+            OffsetDateTime publishedAt = rs.getObject("published_at", OffsetDateTime.class);
+            OffsetDateTime createdAt = rs.getObject("created_at", OffsetDateTime.class);
+            OffsetDateTime pubDate = curatedAt != null ? curatedAt : (publishedAt != null ? publishedAt : createdAt);
+            return new RssFeedPostRow(
+                    rs.getLong("post_id"),
+                    rs.getString("title"),
+                    rs.getString("canonical_url"),
+                    rs.getString("excerpt"),
+                    displayAuthor,
+                    blogName,
+                    mode,
+                    pubDate
+            );
+        });
+    }
+
+    private static String resolveDisplayAuthor(String authorDisplayName,
+                                               String rawAuthor,
+                                               String blogAuthor,
+                                               String blogName) {
+        if (authorDisplayName != null && !authorDisplayName.isBlank()) {
+            return authorDisplayName;
+        }
+        if (rawAuthor != null && !rawAuthor.isBlank()) {
+            return rawAuthor;
+        }
+        if (blogAuthor != null && !blogAuthor.isBlank()) {
+            return blogAuthor;
+        }
+        return blogName != null ? blogName : "";
+    }
+
+    public record SitemapPostRow(Long id, OffsetDateTime lastModified) {
+    }
+
+    public record SitemapAuthorRow(String slug, OffsetDateTime lastModified) {
+    }
+
+    public record RssFeedPostRow(
+            Long id,
+            String title,
+            String canonicalUrl,
+            String excerpt,
+            String displayAuthor,
+            String blogName,
+            HostingMode effectiveHostingMode,
+            OffsetDateTime pubDate
+    ) {
+    }
+
     public record PostReaderProjectionRow(
             PostProjectionRow post,
             String descriptionSnippet,

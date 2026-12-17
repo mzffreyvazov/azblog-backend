@@ -33,15 +33,15 @@
                  th:alt="${post.title}"
                  th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}, data-fallback=${placeholderUrl}"
                  decoding="async"
-                 onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
+                 data-media-fallback>
             <img th:if="${resolvedCoverUrl == null and placeholderUrl != null}"
                  th:src="${placeholderUrl}"
                  th:alt="${post.title}"
                  th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}"
                  decoding="async"
-                 onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
+                 data-media-fallback>
             <div class="media-placeholder"
-                 th:style="${resolvedCoverUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                 th:classappend="${resolvedCoverUrl != null or placeholderUrl != null} ? ' is-hidden' : ''">
                 <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2026</span>
                 <div class="media-placeholder-meta">
                     <span class="media-placeholder-tag">Aktiv bloq</span>
@@ -91,15 +91,15 @@
                  th:alt="${post.title}"
                  th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}, data-fallback=${placeholderUrl}"
                  decoding="async"
-                 onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = ''; this.src = f; } else { this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex'; }">
+                 data-media-fallback>
             <img th:if="${resolvedCoverUrl == null and placeholderUrl != null}"
                  th:src="${placeholderUrl}"
                  th:alt="${post.title}"
                  th:attr="loading=${isEager ? 'eager' : 'lazy'}, fetchpriority=${isEager ? 'high' : null}"
                  decoding="async"
-                 onerror="this.onerror = null; this.style.display = 'none'; this.nextElementSibling.style.display = 'flex';">
+                 data-media-fallback>
             <div class="media-placeholder"
-                 th:style="${resolvedCoverUrl != null or placeholderUrl != null} ? 'display:none;' : 'display:flex;'">
+                 th:classappend="${resolvedCoverUrl != null or placeholderUrl != null} ? ' is-hidden' : ''">
                 <span class="media-placeholder-year" th:text="${azDates.year(post.effectivePublishedAt)}">2009</span>
                 <div class="media-placeholder-meta">
                     <span class="media-placeholder-tag"

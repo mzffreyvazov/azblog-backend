@@ -132,12 +132,12 @@
                 ' alt="' + escapeHtml(post.title) + '"' +
                 ' loading="lazy" decoding="async"' +
                 ' data-fallback="' + escapeHtml(safePlaceholderUrl) + '"' +
-                ' onerror="if (this.dataset.fallback) { var f = this.dataset.fallback; this.dataset.fallback = \'\'; this.src = f; } else { this.onerror = null; this.style.display = \'none\'; this.nextElementSibling.style.display = \'flex\'; }">';
+                ' data-media-fallback>';
         } else if (safePlaceholderUrl) {
             imgHtml = '<img src="' + escapeHtml(safePlaceholderUrl) + '"' +
                 ' alt="' + escapeHtml(post.title) + '"' +
                 ' loading="lazy" decoding="async"' +
-                ' onerror="this.onerror = null; this.style.display = \'none\'; this.nextElementSibling.style.display = \'flex\';">';
+                ' data-media-fallback>';
         }
 
         const placeholderTag = isExternal
@@ -168,7 +168,7 @@
             '<a href="' + escapeHtml(href) + '"' + targetAttrs + ' class="post-card-link">' +
                 '<div class="post-media">' +
                     imgHtml +
-                    '<div class="media-placeholder" style="display:' + (hasFallback ? 'none' : 'flex') + ';">' +
+                    '<div class="media-placeholder' + (hasFallback ? ' is-hidden' : '') + '">' +
                         '<span class="media-placeholder-year">' + escapeHtml(post.year) + '</span>' +
                         '<div class="media-placeholder-meta">' +
                             '<span class="media-placeholder-tag">' + escapeHtml(placeholderTag) + '</span>' +

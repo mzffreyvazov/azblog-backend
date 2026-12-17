@@ -36,7 +36,7 @@ public class PageMetaFactory {
     }
 
     public String resolveBaseOrigin(HttpServletRequest request) {
-        String configured = hostingProperties.getPublicBaseUrl();
+        String configured = hostingProperties.publicBaseUrl();
         if (configured != null && !configured.isBlank()) {
             String trimmed = configured.trim();
             while (trimmed.endsWith("/")) {
