@@ -348,3 +348,16 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - Add a compact attribution block in the global **footer** (`fragments/footer.html`):
   - **"Created by [Name / Handle]"** with configurable personal links (e.g., GitHub, LinkedIn, X/Twitter, personal website/blog — driven by `azblog.creator.*` properties or footer config so `[my links]` are easy to update).
   - **"Other Projects"** row or compact list alongside/below the attribution (configurable list of `{ name, description, url }` items) to cross-link other tools, open-source repos, or writing projects by the creator without cluttering the reading layout.
+
+---
+
+## 21. More Frequent Feed Re-Ranking / Refresh Interval — ⏳ Planned (Extends §11)
+
+### Idea
+- Currently, `FeedRankingService` (§11) seeds its deterministic jitter with `(postId, today in Asia/Baku)`, meaning the main feed only shuffles/rotates **once every 24 hours**.
+- Returning visitors who check `azblog` multiple times a day see the exact same front page all day long.
+- **Goal:** Re-rank / refresh the main feed more frequently—e.g., every **~5 hours** (exact cadence TBD; configurable so it can be tuned easily)—while keeping pagination (`?page=2`, `?page=3`, …) stable within each active time bucket.
+
+### Implementation Sketch
+- Replace the daily date seed (`LocalDate` in `Asia/Baku`) with a configurable **time-bucket seed** (`azblog.feed.rerank-interval-hours`, e.g., `5` or `4`–`6` hours TBD): `epochSeconds / (intervalHours * 3600)` (or aligned to `Asia/Baku` day-buckets).
+- Keep the deterministic hash over `(postId, bucketIndex)` so every page of a multi-page browse session remains consistent within the same window, while surfacing a fresh mix of evergreen and archived essays several times a day.
