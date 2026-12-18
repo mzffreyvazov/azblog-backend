@@ -7,6 +7,8 @@ spring:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 20000
+      keepalive-time: 300000
+      max-lifetime: 600000
       connection-init-sql: SET statement_timeout = '15s'
 
   web:

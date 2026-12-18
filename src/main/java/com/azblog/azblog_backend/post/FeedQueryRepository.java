@@ -9,6 +9,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -43,11 +44,8 @@ public class FeedQueryRepository {
     private static final String EFFECTIVE_AUTHOR_SQL =
             "COALESCE(a.display_name, NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)";
 
-    private static final String FTS_DOCUMENT_SQL = """
-            (setweight(to_tsvector('simple', az_normalize(p.title)), 'A')
-             || setweight(to_tsvector('simple', az_normalize(COALESCE(p.excerpt, ''))), 'B')
-             || setweight(to_tsvector('simple', az_normalize(left(COALESCE(p.raw_text, ''), 100000))), 'C'))
-            """;
+    private static final String UNLINKED_AUTHOR_SQL =
+            "COALESCE(NULLIF(TRIM(p.author), ''), NULLIF(TRIM(b.author), ''), b.name)";
 
     private static final Pattern NON_TSQUERY_TOKEN = Pattern.compile("[^a-z0-9]+");
     private static final int MAX_TSQUERY_TOKENS = 12;
@@ -64,10 +62,20 @@ public class FeedQueryRepository {
         this.cacheManager = cacheManager;
     }
 
+    @Transactional(readOnly = true)
     public PageIdResult findPublicFeedPage(FeedFilter filter, int requestedPage, int pageSize) {
         int safePageSize = Math.max(1, pageSize);
-        MapSqlParameterSource params = new MapSqlParameterSource();
 
+        String rawQuery = filter.query() != null ? filter.query().trim() : "";
+        String normQuery = AzTextNormalizer.azNormalize(rawQuery).trim();
+        boolean hasQuery = !normQuery.isEmpty();
+        if (hasQuery) {
+            boolean allowFuzzy = normQuery.length() >= 3;
+            String prefixTsQuery = buildPrefixTsQuery(normQuery);
+            return findSearchPage(filter, normQuery, allowFuzzy, prefixTsQuery, requestedPage, safePageSize);
+        }
+
+        MapSqlParameterSource params = new MapSqlParameterSource();
         StringBuilder fromWhere = new StringBuilder("""
                 FROM posts p
                 JOIN blogs b ON b.id = p.blog_id
@@ -75,72 +83,11 @@ public class FeedQueryRepository {
                 LEFT JOIN archived_bodies ab ON ab.post_id = p.id
                 WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
                 """);
-
-        if (filter.mode() == HostingMode.ARCHIVED_MIRROR) {
-            fromWhere.append(" AND ").append(IS_MIRRORED_SQL);
-        } else if (filter.mode() == HostingMode.EXTERNAL_LINK) {
-            fromWhere.append(" AND NOT ").append(IS_MIRRORED_SQL);
-        }
-
-        if (filter.sourceSlug() != null && !filter.sourceSlug().isBlank()) {
-            params.addValue("sourceSlug", filter.sourceSlug().trim());
-            fromWhere.append(" AND b.slug = LOWER(:sourceSlug)");
-        }
-
-        String normalizedTopicSlug = "";
-        if (filter.topicSlug() != null && !filter.topicSlug().isBlank()) {
-            normalizedTopicSlug = filter.topicSlug().trim().toLowerCase(Locale.ROOT);
-            params.addValue("topicSlug", filter.topicSlug().trim());
-            fromWhere.append("""
-                     AND EXISTS (
-                         SELECT 1 FROM post_topics pt
-                         JOIN topics t ON t.id = pt.topic_id
-                         WHERE pt.post_id = p.id AND t.slug = LOWER(:topicSlug)
-                     )
-                    """);
-        }
-
-        if (filter.authorFilter() != null && !filter.authorFilter().isBlank()) {
-            String cleanAuthor = filter.authorFilter().trim();
-            params.addValue("authorFilter", cleanAuthor);
-            params.addValue("authorNorm", AzTextNormalizer.azNormalize(cleanAuthor));
-            fromWhere.append(" AND (a.slug = LOWER(:authorFilter)")
-                    .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") = :authorNorm")
-                    .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) = :authorNorm)")
-                    .append(")");
-        }
-
-        String rawQuery = filter.query() != null ? filter.query().trim() : "";
-        String normQuery = AzTextNormalizer.azNormalize(rawQuery).trim();
-        boolean hasQuery = !normQuery.isEmpty();
-        boolean allowFuzzy = normQuery.length() >= 3;
-        String prefixTsQuery = hasQuery ? buildPrefixTsQuery(normQuery) : "";
-        boolean hasTsQuery = !prefixTsQuery.isEmpty();
-
-        if (hasQuery) {
-            params.addValue("qNorm", normQuery);
-            params.addValue("qPattern", "%" + escapeLike(normQuery) + "%");
-            if (hasTsQuery) {
-                params.addValue("qTsQuery", prefixTsQuery);
-            }
-            fromWhere.append(" AND (")
-                    .append("az_normalize(p.title) LIKE :qPattern ESCAPE '\\'")
-                    .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") LIKE :qPattern ESCAPE '\\'")
-                    .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) LIKE :qPattern ESCAPE '\\')")
-                    .append(" OR EXISTS (SELECT 1 FROM post_topics pt2 JOIN topics t2 ON t2.id = pt2.topic_id WHERE pt2.post_id = p.id AND (az_normalize(t2.name_az) LIKE :qPattern ESCAPE '\\' OR t2.slug LIKE :qPattern ESCAPE '\\'))");
-            if (hasTsQuery) {
-                fromWhere.append(" OR ").append(FTS_DOCUMENT_SQL).append(" @@ to_tsquery('simple', :qTsQuery)");
-            }
-            if (allowFuzzy) {
-                fromWhere.append(" OR word_similarity(:qNorm, az_normalize(p.title)) >= 0.35")
-                        .append(" OR word_similarity(:qNorm, az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(")) >= 0.45");
-            }
-            fromWhere.append(")");
-        }
+        String normalizedTopicSlug = appendCommonFilters(fromWhere, params, filter);
 
         boolean scopedToSource = (filter.sourceSlug() != null && !filter.sourceSlug().isBlank())
                 || (filter.authorFilter() != null && !filter.authorFilter().isBlank());
-        if (!hasQuery && !scopedToSource) {
+        if (!scopedToSource) {
             return findRankedPage(fromWhere.toString(), params, filter.mode(), normalizedTopicSlug, requestedPage, safePageSize);
         }
 
@@ -156,40 +103,226 @@ public class FeedQueryRepository {
         params.addValue("limit", safePageSize);
         params.addValue("offset", offset);
 
-        String orderBySql;
-        if (hasQuery) {
-            String ftsRankBoost = hasTsQuery
-                    ? "+ 3.0 * ts_rank_cd(" + FTS_DOCUMENT_SQL + ", to_tsquery('simple', :qTsQuery))"
-                    : "";
-            String fuzzyBoost = allowFuzzy
-                    ? " + 4.0 * word_similarity(:qNorm, az_normalize(p.title))"
-                    : "";
-            orderBySql = """
-                    ORDER BY (
-                        (CASE WHEN az_normalize(p.title) LIKE :qPattern ESCAPE '\\' THEN 8.0 ELSE 0.0 END)
-                        %s
-                        %s
-                        + (CASE WHEN az_normalize(%s) LIKE :qPattern ESCAPE '\\' THEN 5.0 ELSE 0.0 END)
-                        + (CASE WHEN EXISTS (
-                            SELECT 1 FROM post_topics pt3 JOIN topics t3 ON t3.id = pt3.topic_id
-                            WHERE pt3.post_id = p.id AND (az_normalize(t3.name_az) LIKE :qPattern ESCAPE '\\' OR t3.slug LIKE :qPattern ESCAPE '\\')
-                          ) THEN 4.0 ELSE 0.0 END)
-                        + (CASE WHEN p.curation_status = 'FEATURED' THEN 0.5 ELSE 0.0 END)
-                    ) DESC,
-                    COALESCE(p.published_at, p.created_at) DESC,
-                    p.id DESC
-                    """.formatted(fuzzyBoost, ftsRankBoost, EFFECTIVE_AUTHOR_SQL);
-        } else {
-            orderBySql = """
-                    ORDER BY CASE WHEN p.curation_status = 'FEATURED' THEN 0 ELSE 1 END,
-                             COALESCE(p.published_at, p.created_at) DESC,
-                             p.id DESC
-                    """;
-        }
-
+        String orderBySql = """
+                ORDER BY CASE WHEN p.curation_status = 'FEATURED' THEN 0 ELSE 1 END,
+                         COALESCE(p.published_at, p.created_at) DESC,
+                         p.id DESC
+                """;
         String selectIdsSql = "SELECT p.id " + fromWhere + " " + orderBySql + " LIMIT :limit OFFSET :offset";
         List<Long> postIds = jdbc.queryForList(selectIdsSql, params, Long.class);
         return new PageIdResult(postIds, totalCount, clampedPage, totalPages);
+    }
+
+    private PageIdResult findSearchPage(FeedFilter filter,
+                                        String normQuery,
+                                        boolean allowFuzzy,
+                                        String prefixTsQuery,
+                                        int requestedPage,
+                                        int safePageSize) {
+        if (allowFuzzy) {
+            // Transaction-local threshold so the GIN-indexable %> operator matches word_similarity >= 0.35.
+            jdbc.getJdbcTemplate().execute("SELECT set_config('pg_trgm.word_similarity_threshold', '0.35', true)");
+        }
+
+        boolean hasTsQuery = prefixTsQuery != null && !prefixTsQuery.isEmpty();
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("qNorm", normQuery);
+        params.addValue("qPattern", "%" + escapeLike(normQuery) + "%");
+        if (hasTsQuery) {
+            params.addValue("qTsQuery", prefixTsQuery);
+        }
+
+        String ctes = buildSearchCtes(hasTsQuery, allowFuzzy);
+        StringBuilder outerFromWhere = new StringBuilder("""
+                FROM matched_ids m
+                JOIN posts p ON p.id = m.id
+                JOIN blogs b ON b.id = p.blog_id
+                LEFT JOIN authors a ON a.id = p.author_id
+                LEFT JOIN archived_bodies ab ON ab.post_id = p.id
+                LEFT JOIN matched_topic_posts mtp ON mtp.id = p.id
+                WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                """);
+        appendCommonFilters(outerFromWhere, params, filter);
+
+        String fuzzyBoost = allowFuzzy ? " + 4.0 * word_similarity(:qNorm, az_normalize(p.title))" : "";
+        String ftsRankBoost = hasTsQuery ? " + 3.0 * ts_rank_cd(p.search_vector, to_tsquery('simple', :qTsQuery))" : "";
+        String orderBySql = """
+                ORDER BY (
+                    (CASE WHEN az_normalize(p.title) LIKE :qPattern ESCAPE '\\' THEN 8.0 ELSE 0.0 END)
+                    %s
+                    %s
+                    + (CASE WHEN az_normalize(%s) LIKE :qPattern ESCAPE '\\' THEN 5.0 ELSE 0.0 END)
+                    + (CASE WHEN mtp.id IS NOT NULL THEN 4.0 ELSE 0.0 END)
+                    + (CASE WHEN p.curation_status = 'FEATURED' THEN 0.5 ELSE 0.0 END)
+                ) DESC,
+                COALESCE(p.published_at, p.created_at) DESC,
+                p.id DESC
+                """.formatted(fuzzyBoost, ftsRankBoost, EFFECTIVE_AUTHOR_SQL);
+
+        int safePage = Math.max(1, requestedPage);
+        List<SearchHitRow> rows = querySearchHits(ctes, outerFromWhere, orderBySql, params, safePage, safePageSize);
+        if (!rows.isEmpty()) {
+            long totalCount = rows.get(0).totalCount();
+            int totalPages = (int) Math.max(1L, (totalCount + safePageSize - 1L) / safePageSize);
+            List<Long> ids = rows.stream().map(SearchHitRow::id).toList();
+            return new PageIdResult(ids, totalCount, safePage, totalPages);
+        }
+
+        if (safePage == 1) {
+            return new PageIdResult(List.of(), 0L, 1, 1);
+        }
+
+        Long totalCountObj = jdbc.queryForObject(ctes + " SELECT COUNT(*) " + outerFromWhere, params, Long.class);
+        long totalCount = totalCountObj != null ? totalCountObj : 0L;
+        if (totalCount == 0L) {
+            return new PageIdResult(List.of(), 0L, 1, 1);
+        }
+
+        int totalPages = (int) Math.max(1L, (totalCount + safePageSize - 1L) / safePageSize);
+        List<SearchHitRow> clampedRows = querySearchHits(ctes, outerFromWhere, orderBySql, params, totalPages, safePageSize);
+        List<Long> ids = clampedRows.stream().map(SearchHitRow::id).toList();
+        return new PageIdResult(ids, totalCount, totalPages, totalPages);
+    }
+
+    private List<SearchHitRow> querySearchHits(String ctes,
+                                               StringBuilder outerFromWhere,
+                                               String orderBySql,
+                                               MapSqlParameterSource params,
+                                               int page,
+                                               int pageSize) {
+        int offset = (page - 1) * pageSize;
+        params.addValue("limit", pageSize);
+        params.addValue("offset", offset);
+        String sql = ctes
+                + " SELECT p.id AS id, COUNT(*) OVER() AS total_count "
+                + outerFromWhere
+                + " "
+                + orderBySql
+                + " LIMIT :limit OFFSET :offset";
+        return jdbc.query(sql, params, (rs, i) -> new SearchHitRow(rs.getLong("id"), rs.getLong("total_count")));
+    }
+
+    private String buildSearchCtes(boolean hasTsQuery, boolean allowFuzzy) {
+        StringBuilder cte = new StringBuilder("""
+                WITH matched_topic_posts AS (
+                    SELECT DISTINCT pt.post_id AS id
+                    FROM topics t
+                    JOIN post_topics pt ON pt.topic_id = t.id
+                    WHERE az_normalize(t.name_az) LIKE :qPattern ESCAPE '\\'
+                       OR t.slug LIKE :qPattern ESCAPE '\\'
+                ),
+                matched_ids AS (
+                """);
+        boolean needsUnion = false;
+
+        if (hasTsQuery) {
+            cte.append("""
+                    SELECT p.id
+                    FROM posts p
+                    WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                      AND p.search_vector @@ to_tsquery('simple', :qTsQuery)
+                """);
+            needsUnion = true;
+        }
+
+        if (needsUnion) {
+            cte.append("    UNION\n");
+        }
+        cte.append("""
+                    SELECT p.id
+                    FROM posts p
+                    WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                      AND az_normalize(p.title) LIKE :qPattern ESCAPE '\\'
+                """);
+
+        if (allowFuzzy) {
+            cte.append("""
+                    UNION
+                    SELECT p.id
+                    FROM posts p
+                    WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                      AND az_normalize(p.title) %> :qNorm
+                """);
+        }
+
+        String fuzzyLinkedAuthorClause = allowFuzzy
+                ? "\n          OR word_similarity(:qNorm, az_normalize(a.display_name)) >= 0.45"
+                : "";
+        cte.append("""
+                    UNION
+                    SELECT p.id
+                    FROM authors a
+                    JOIN posts p ON p.author_id = a.id
+                    WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                      AND (
+                          az_normalize(a.display_name) LIKE :qPattern ESCAPE '\\'
+                          OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) LIKE :qPattern ESCAPE '\\')%s
+                      )
+                """.formatted(fuzzyLinkedAuthorClause));
+
+        String fuzzyUnlinkedAuthorClause = allowFuzzy
+                ? "\n          OR word_similarity(:qNorm, az_normalize(" + UNLINKED_AUTHOR_SQL + ")) >= 0.45"
+                : "";
+        cte.append("""
+                    UNION
+                    SELECT p.id
+                    FROM posts p
+                    JOIN blogs b ON b.id = p.blog_id
+                    WHERE p.curation_status IN ('PUBLISHED', 'FEATURED')
+                      AND p.author_id IS NULL
+                      AND (
+                          az_normalize(%s) LIKE :qPattern ESCAPE '\\'%s
+                      )
+                """.formatted(UNLINKED_AUTHOR_SQL, fuzzyUnlinkedAuthorClause));
+
+        cte.append("""
+                    UNION
+                    SELECT mtp.id
+                    FROM matched_topic_posts mtp
+                )
+                """);
+        return cte.toString();
+    }
+
+    private String appendCommonFilters(StringBuilder where, MapSqlParameterSource params, FeedFilter filter) {
+        if (filter.mode() == HostingMode.ARCHIVED_MIRROR) {
+            where.append(" AND ").append(IS_MIRRORED_SQL);
+        } else if (filter.mode() == HostingMode.EXTERNAL_LINK) {
+            where.append(" AND NOT ").append(IS_MIRRORED_SQL);
+        }
+
+        if (filter.sourceSlug() != null && !filter.sourceSlug().isBlank()) {
+            params.addValue("sourceSlug", filter.sourceSlug().trim());
+            where.append(" AND b.slug = LOWER(:sourceSlug)");
+        }
+
+        String normalizedTopicSlug = "";
+        if (filter.topicSlug() != null && !filter.topicSlug().isBlank()) {
+            normalizedTopicSlug = filter.topicSlug().trim().toLowerCase(Locale.ROOT);
+            params.addValue("topicSlug", filter.topicSlug().trim());
+            where.append("""
+                     AND EXISTS (
+                         SELECT 1 FROM post_topics pt
+                         JOIN topics t ON t.id = pt.topic_id
+                         WHERE pt.post_id = p.id AND t.slug = LOWER(:topicSlug)
+                     )
+                    """);
+        }
+
+        if (filter.authorFilter() != null && !filter.authorFilter().isBlank()) {
+            String cleanAuthor = filter.authorFilter().trim();
+            params.addValue("authorFilter", cleanAuthor);
+            params.addValue("authorNorm", AzTextNormalizer.azNormalize(cleanAuthor));
+            where.append(" AND (a.slug = LOWER(:authorFilter)")
+                    .append(" OR az_normalize(").append(EFFECTIVE_AUTHOR_SQL).append(") = :authorNorm")
+                    .append(" OR EXISTS (SELECT 1 FROM unnest(COALESCE(a.aliases, '{}'::text[])) al WHERE az_normalize(al) = :authorNorm)")
+                    .append(")");
+        }
+
+        return normalizedTopicSlug;
+    }
+
+    private record SearchHitRow(Long id, long totalCount) {
     }
 
     /**
