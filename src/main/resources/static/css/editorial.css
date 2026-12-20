@@ -229,12 +229,14 @@ a {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
 }
 
 .post-card-link {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
 }
 
 .post-media {
@@ -306,8 +308,10 @@ a {
   color: var(--accent);
   margin-bottom: 8px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
 }
 
 .post-kicker-featured {
@@ -330,6 +334,7 @@ a {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
   transition: color 0.15s ease;
 }
 
@@ -346,6 +351,7 @@ a {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .post-meta-row {
@@ -388,6 +394,7 @@ a {
   font-weight: 500;
   color: var(--text-muted);
   text-align: right;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -655,7 +662,7 @@ a {
 
 .sources-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
 }
 
 .source-row {
@@ -901,6 +908,7 @@ a {
   font-size: 1.15rem;
   font-weight: 700;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .triage-excerpt {
@@ -909,6 +917,7 @@ a {
   color: var(--text-muted);
   line-height: 1.55;
   max-width: 78ch;
+  overflow-wrap: anywhere;
 }
 
 .triage-links {
@@ -1093,6 +1102,8 @@ a {
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 16px 18px;
   border: 1px solid var(--border);
   background: var(--bg);
@@ -1483,14 +1494,14 @@ a {
 
 @media (max-width: 640px) {
   .editorial-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 36px;
   }
   .page-main {
     padding: 28px 18px 56px;
   }
   .triage-item {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .triage-actions {
     min-width: 0;
@@ -1714,7 +1725,7 @@ a {
     padding: 0 14px;
   }
   .editorial-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
   .post-title {
@@ -1757,7 +1768,7 @@ a {
     font-size: 1rem;
   }
   .directory-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .directory-card {
     min-height: 44px;
