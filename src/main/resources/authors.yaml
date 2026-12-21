@@ -152,3 +152,38 @@ authors:
       - "zaur"
       - "Zaur"
       - "zaurqurban"
+
+  - display_name: "Bəyim Həsənli"
+    slug: "beyim-hesenli"
+    aliases:
+      - "Beyim Hasanli"
+      - "Beyim Hesenli"
+      - "beyimhasanli"
+
+  - display_name: "Pərviz Əzimov"
+    slug: "perviz-ezimov"
+    aliases:
+      - "Perviz Azimov"
+      - "Parviz Azimov"
+      - "Perviz Ezimov"
+      - "pervizazimov"
+
+  - display_name: "Emil Bağırov"
+    slug: "emil-bagirov"
+    aliases:
+      - "Emil Baghirov"
+      - "Emil Bagirov"
+      - "sakitoglu"
+      - "sakitogu"
+
+  - display_name: "Ülvi Telmansoy"
+    slug: "ulvi-telmansoy"
+    aliases:
+      - "Ulvi Telmansoy"
+      - "telmansoy"
+
+  - display_name: "Etibar Salmanlı"
+    slug: "etibar-salmanli"
+    aliases:
+      - "Etibar Salmanli"
+      - "etibarli"

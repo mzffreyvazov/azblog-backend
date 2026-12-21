@@ -361,3 +361,26 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 ### Implementation Sketch
 - Replace the daily date seed (`LocalDate` in `Asia/Baku`) with a configurable **time-bucket seed** (`azblog.feed.rerank-interval-hours`, e.g., `5` or `4`–`6` hours TBD): `epochSeconds / (intervalHours * 3600)` (or aligned to `Asia/Baku` day-buckets).
 - Keep the deterministic hash over `(postId, bucketIndex)` so every page of a multi-page browse session remains consistent within the same window, while surfacing a fresh mix of evergreen and archived essays several times a day.
+
+---
+
+## 22. General Dark Mode for the Website — ⏳ Planned
+
+### Idea
+- Offer a site-wide **dark mode** across all public pages (feed, reader, authors, sources, saved shelf, search) for comfortable low-light and nighttime reading.
+- Respect the user's system preference (`prefers-color-scheme: dark`) by default, with a manual toggle (light / dark / system) persisted in `localStorage`.
+
+### Implementation Sketch
+- Define semantic CSS custom properties (surfaces, text, muted text, borders, accents, code blocks, provenance banners) for both light and dark palettes, applied via a `data-theme` attribute on `<html>` (with a tiny inline head script to prevent flash of wrong theme on load).
+- Add a compact theme toggle button in the site header / mobile menu (and optionally in the reader toolbar), ensuring sufficient contrast across cards, topic pills, Markdown tables, blockquotes, and embedded media frames.
+
+---
+
+## 23. Pin Mobile Topic Scroller to the Selected Topic — ⏳ Planned (Extends §8)
+
+### Idea
+- On mobile, after selecting a topic from the horizontal topic filter scroller, the scroller currently resets back to the start of the list instead of showing the active topic in view.
+- Keep/pin the horizontal topic scroller to the **selected topic** after selection/navigation so the user can immediately see which topic is active without scrolling back to find it.
+
+### Implementation Sketch
+- On page load (and/or when the active topic chip changes), locate the active topic pill inside the horizontal topic scroller and scroll it into view (`scrollIntoView({ inline: 'center', block: 'nearest' })` or direct `scrollLeft` calculation) — optionally keeping it visually centered or near the leading edge with comfortable padding, while avoiding jarring vertical page jumps.
