@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.IngestMethod;
+import com.azblog.azblog_backend.media.AudioEmbed;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import org.jsoup.Jsoup;
 import org.slf4j.Logger;
@@ -229,12 +230,16 @@ public class BloggerAtomIngestionStrategy implements IngestionStrategy {
         if (full == null || full.markdown() == null || full.markdown().isBlank()) {
             return false;
         }
-        boolean fullHasMedia = full.markdown().contains("![") || VideoEmbed.countInMarkdown(full.markdown()) > 0;
+        boolean fullHasMedia = full.markdown().contains("![")
+                || VideoEmbed.countInMarkdown(full.markdown()) > 0
+                || AudioEmbed.countInMarkdown(full.markdown()) > 0;
         if (full.wordCount() >= summary.wordCount() && (full.wordCount() > 0 || fullHasMedia)) {
             return true;
         }
         boolean summaryHasMedia = summary.markdown() != null
-                && (summary.markdown().contains("![") || VideoEmbed.countInMarkdown(summary.markdown()) > 0);
+                && (summary.markdown().contains("![")
+                || VideoEmbed.countInMarkdown(summary.markdown()) > 0
+                || AudioEmbed.countInMarkdown(summary.markdown()) > 0);
         return fullHasMedia && !summaryHasMedia && full.wordCount() >= summary.wordCount() / 2;
     }
 

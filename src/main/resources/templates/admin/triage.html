@@ -106,7 +106,7 @@
                     </form>
                     <form th:if="${b.ingestMethod.name() == 'WAYBACK_CDX' or b.ingestMethod.name() == 'BLOGGER_ATOM' or b.ingestMethod.name() == 'WORDPRESS_COM_API'}"
                           th:action="@{/admin/media/backfill-videos/{id}(id=${b.id})}" method="post">
-                        <button type="submit" class="btn">Videoları bərpa et</button>
+                        <button type="submit" class="btn">Embedləri bərpa et</button>
                     </form>
                 </div>
             </div>
@@ -276,7 +276,7 @@
                 <button type="submit"
                         th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR' or post.waybackUrl != null}"
                         th:formaction="@{/admin/triage/{id}/repair-media(id=${post.id})}"
-                        class="btn btn-repair">Şəkilləri bərpa et</button>
+                        class="btn btn-repair">Media və embedləri bərpa et</button>
             </form>
         </div>
     </div>

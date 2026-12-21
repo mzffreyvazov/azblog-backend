@@ -46,7 +46,7 @@
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (6)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (7)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
@@ -56,10 +56,11 @@
 | https://isagambar.blogspot.com/ | İsa Qəmbər | Live | — |
 | http://tebrizoner.blogspot.com/ | Təbriz Önər | Live | Təbriz Önərin bloqu |
 | http://mammadova.blogspot.com/ | Ulduz *(check)* | Live | Ulduzun bloqu — verify exact author name |
+| https://ol-az.blogspot.com/ | Multiple authors | Live (old) | Older live Blogspot version of `ol-az.org` (Wayback archive entry in Section 4) |
 
 ---
 
-## 3. Backlog — Live / Accessible WordPress.com, LiveJournal & Tumblr (18)
+## 3. Backlog — Live / Accessible WordPress.com, LiveJournal, Tumblr & Other (23)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
@@ -79,12 +80,17 @@
 | https://ahmedphoto.wordpress.com/ | Əhməd Muxtar | Live | **Photo blog** (high value — image preservation essential); Facebook profile: https://www.facebook.com/profile.php?id=100063503772932 |
 | https://zzamanli.wordpress.com/ | Ülvi Həsənli | Live | "Mənim bloqum" — same author as `hipermilli.blogspot.com` (unify under `/authors/ulvi-hesenli`) |
 | https://brainreformer.wordpress.com/ | — | Live | "One Schizophrenic's blog" — identify author & contact if available |
+| https://obrazlar.wordpress.com/ | Kamal Ələkbərov | Live | — |
+| https://alibayli.wordpress.com/ | Vüsalə Əlibəyli | Live (old) | — |
 | https://ilgarmammadov.livejournal.com/ | İlqar Məmmədov | Live (LiveJournal) | LiveJournal platform — will need LiveJournal/Atom ingestion support |
+| https://telmansoy.livejournal.com/ | Ülvi Telmansoy | Live (LiveJournal) | Same author as `telmansoy.wordpress.com` (unify under `/authors/ulvi-telmansoy`); LiveJournal/Atom ingestion support needed |
 | https://ayxantan.tumblr.com/ | Ayxan Tanı | Live (Tumblr) | Tumblr platform — will need Tumblr RSS/API or HTML ingestion support |
+| https://www.rferl.org/author/rfe-rls-azerbaijani-service/uvv_qr | RFE/RL's Azerbaijani Service | Live (RSS) | RSS feed available on the author page |
+| https://mzffreyvazov-me.vercel.app/ | Müzəffər Eyvazov | Live | Curator's own site — skip Wayback check; **flag all posts for triage** (curator will manually select which to publish) |
 
 ---
 
-## 4. Backlog — Wayback Machine Archives (Private / Defunct / Repurposed Domains) (38)
+## 4. Backlog — Wayback Machine Archives (Private / Defunct / Repurposed Domains) (39)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
@@ -126,6 +132,7 @@
 | http://turalshikhli.blogspot.com/ | Tural Şıxlı | Wayback | — |
 | https://toofiy.blogspot.com/ | Təbriz Önər | Wayback | Same author as `tebrizoner.blogspot.com` |
 | http://azblog.org/ | Multiple authors *(2011 aggregator)* | Wayback | Original `azblog.org` (created in 2011, inactive, Wayback-only) — predecessor aggregator very similar to this app; extract & ingest all listed authors/blogs from archived snapshots (use `wayback_to` cutoff before current domain reuse) |
+| https://www.ol-az.org/ | Multiple authors | Wayback | Archived multi-author site; older live version exists at `https://ol-az.blogspot.com/` (Section 2) |
 
 ---
 
@@ -133,9 +140,9 @@
 
 | Metric | Count |
 | :--- | :---: |
-| **Total sites tracked** | **89** |
+| **Total sites tracked** | **96** |
 | **Already fetched & onboarded** | **27** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`) |
-| **Remaining in backlog** | **62** (`6` Live/Check Blogspot + `18` Live/Check WordPress/LiveJournal/Tumblr + `38` Wayback Archives) |
+| **Remaining in backlog** | **69** (`7` Live/Check Blogspot + `23` Live/Check WordPress/LiveJournal/Tumblr/Other + `39` Wayback Archives) |
 | **Total ingested posts** | **3,144** (`2,825` published/featured · `310` pending triage · `9` rejected · `2,835` locally mirrored) |
 | **Unified canonical authors (`authors` table)** | **54** |
 | **Preserved local media assets** | **3,946 `STORED`** |

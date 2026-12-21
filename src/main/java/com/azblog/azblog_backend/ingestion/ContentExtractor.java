@@ -2,6 +2,7 @@ package com.azblog.azblog_backend.ingestion;
 
 import com.azblog.azblog_backend.author.AuthorNameNormalizer;
 import com.azblog.azblog_backend.blog.ExtractionConfig;
+import com.azblog.azblog_backend.media.AudioEmbed;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.media.WaybackUrlResolver;
 import com.azblog.azblog_backend.text.AzTextNormalizer;
@@ -22,9 +23,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -65,6 +69,14 @@ public class ContentExtractor {
     private static final Pattern VIDEO_TOKEN_PATTERN = Pattern.compile(
             "AZBLOGVIDEOTOKEN:(youtube|vimeo|dailymotion):([A-Za-z0-9_\\\\-]{5,32}):AZBLOGVIDEOTOKEN"
     );
+    private static final String AUDIO_TOKEN_PREFIX = "AZBLOGAUDIOTOKEN";
+    private static final Pattern AUDIO_TOKEN_PATTERN = Pattern.compile(
+            "AZBLOGAUDIOTOKEN(soundcloud|spotify|bandcamp|mixcloud)Z([0-9a-f]{10,440})ZAZBLOGAUDIOTOKEN"
+    );
+    private static final Pattern SOUNDCLOUD_SHORTCODE_PATTERN = Pattern.compile(
+            "\\[soundcloud\\b[^\\]]*?\\]",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private final FlexmarkHtmlConverter htmlToMdConverter;
     private final Parser markdownParser;
@@ -101,7 +113,7 @@ public class ContentExtractor {
                 String customText = cleanText(custom.text());
                 if (customText.length() >= MIN_EXPLICIT_SELECTOR_CHARS
                         || custom.selectFirst("img") != null
-                        || custom.text().contains(VIDEO_TOKEN_PREFIX)) {
+                        || containsEmbedToken(custom.text())) {
                     articleHtml = custom.html();
                 }
             }
@@ -114,22 +126,36 @@ public class ContentExtractor {
                 articleTitle = cleanText(article.getTitle());
                 if (article.getContent() != null && !article.getContent().isBlank()) {
                     String candidateText = cleanText(Jsoup.parseBodyFragment(article.getContent()).text());
-                    if (candidateText.length() >= MIN_READABILITY_CHARS || candidateText.contains(VIDEO_TOKEN_PREFIX)) {
+                    if (candidateText.length() >= MIN_READABILITY_CHARS || containsEmbedToken(candidateText)) {
                         articleHtml = article.getContent();
                     }
                 }
             }
         }
 
-        if (articleHtml == null || (!articleHtml.contains(VIDEO_TOKEN_PREFIX)
+        int currentArticleTextLen = articleHtml != null
+                ? cleanText(stripEmbedTokens(Jsoup.parseBodyFragment(articleHtml).text())).length()
+                : 0;
+        boolean docHasEmbedToken = containsEmbedToken(doc.text());
+        boolean articleMissingEmbed = articleHtml != null && docHasEmbedToken && !containsEmbedToken(articleHtml);
+        boolean articleTooThin = articleHtml == null || (!containsEmbedToken(articleHtml)
                 && !articleHtml.toLowerCase(Locale.ROOT).contains("<img")
-                && Jsoup.parseBodyFragment(articleHtml).text().trim().length() < MIN_EXPLICIT_SELECTOR_CHARS)) {
+                && currentArticleTextLen < MIN_EXPLICIT_SELECTOR_CHARS);
+
+        if (articleTooThin || articleMissingEmbed) {
             for (String selector : FALLBACK_SELECTORS) {
                 Element candidate = doc.selectFirst(selector);
                 if (candidate != null) {
                     String candidateText = cleanText(candidate.text());
-                    if (candidateText.length() >= MIN_READABILITY_CHARS
-                            || candidateText.contains(VIDEO_TOKEN_PREFIX)
+                    boolean candidateHasEmbed = containsEmbedToken(candidateText);
+                    if (articleMissingEmbed && !articleTooThin) {
+                        int candidateCleanLen = cleanText(stripEmbedTokens(candidateText)).length();
+                        if (candidateHasEmbed && candidateCleanLen >= (int) (currentArticleTextLen * 0.7)) {
+                            articleHtml = candidate.html();
+                            break;
+                        }
+                    } else if (candidateText.length() >= MIN_READABILITY_CHARS
+                            || candidateHasEmbed
                             || (articleHtml == null && candidateText.length() >= MIN_EXPLICIT_SELECTOR_CHARS)) {
                         articleHtml = candidate.html();
                         break;
@@ -156,7 +182,7 @@ public class ContentExtractor {
         );
 
         String markdown = cleanMarkdown(htmlToMdConverter.convert(sanitizedArticleHtml));
-        String plainText = cleanText(stripVideoTokens(cleanFragment.text()));
+        String plainText = cleanText(stripEmbedTokens(cleanFragment.text()));
         String excerpt = buildExcerpt(plainText);
         int wordCount = countWords(plainText);
 
@@ -177,7 +203,7 @@ public class ContentExtractor {
                 p.remove();
             }
         });
-        String plainText = cleanText(stripVideoTokens(doc.text()));
+        String plainText = cleanText(stripEmbedTokens(doc.text()));
         String markdown = cleanMarkdown(htmlToMdConverter.convert(doc.body().html()));
         return new ExtractedContent(null, markdown, plainText, buildExcerpt(plainText), countWords(plainText));
     }
@@ -554,12 +580,13 @@ public class ContentExtractor {
                 ".post-footer, .post-bottom, .post-labels, .post-share-buttons, .post-sharing, .sharing, " +
                 ".share-buttons-container, .blog-pager, #blog-pager, .feed-links, .blog-feeds, .post-feeds, " +
                 ".jump-link, .comments-content, .comment-form, .comment-thread, " +
+                ".pd-rating, .cs-rating, .wpcnt, .wordads-ad-wrapper, " +
                 ".sidebar, #sidebar, .sidebar-container, #sidebar-wrapper, .sidebar-wrapper"
         ).remove();
 
-        // Convert recognized video embeds (iframe, legacy Flash object/embed, standalone oEmbed watch URLs)
-        // into safe text tokens BEFORE stripping unrecognized iframe/object/embed tags.
-        prepareVideoEmbeds(doc);
+        // Convert recognized video/audio embeds (iframe, legacy Flash object/embed, WordPress shortcodes,
+        // standalone oEmbed watch/track URLs) into safe text tokens BEFORE stripping unrecognized tags.
+        prepareMediaEmbeds(doc);
 
         doc.select("iframe, object, embed").remove();
         if (stripImages) {
@@ -567,24 +594,33 @@ public class ContentExtractor {
         }
     }
 
-    private void prepareVideoEmbeds(Document doc) {
+    private void prepareMediaEmbeds(Document doc) {
         // 1. Modern <iframe src="...">
         for (Element iframe : doc.select("iframe")) {
             String src = iframe.attr("src").trim();
             if (src.isBlank()) {
                 src = iframe.attr("data-src").trim();
             }
-            VideoEmbed.parseUrl(src).ifPresentOrElse(
+            String finalSrc = src;
+            VideoEmbed.parseUrl(finalSrc).ifPresentOrElse(
                     embed -> replaceWithVideoToken(iframe, embed),
-                    iframe::remove
+                    () -> AudioEmbed.parseUrl(finalSrc).ifPresentOrElse(
+                            audio -> replaceWithAudioToken(iframe, audio),
+                            iframe::remove
+                    )
             );
         }
 
         // 2. Legacy 2007-2013 Blogger/WordPress <object> Flash players
         for (Element object : doc.select("object")) {
-            VideoEmbed found = extractVideoFromObject(object);
-            if (found != null) {
-                replaceWithVideoToken(object, found);
+            VideoEmbed video = extractVideoFromObject(object);
+            if (video != null) {
+                replaceWithVideoToken(object, video);
+                continue;
+            }
+            AudioEmbed audio = extractAudioFromObject(object);
+            if (audio != null) {
+                replaceWithAudioToken(object, audio);
             } else {
                 object.remove();
             }
@@ -593,13 +629,22 @@ public class ContentExtractor {
         // 3. Standalone <embed src="..."> (outside <object>)
         for (Element embedEl : doc.select("embed")) {
             String src = embedEl.attr("src").trim();
-            VideoEmbed.parseUrl(src).ifPresentOrElse(
-                    embed -> replaceWithVideoToken(embedEl, embed),
-                    embedEl::remove
-            );
+            VideoEmbed video = VideoEmbed.parseUrl(src).orElse(null);
+            if (video != null) {
+                replaceWithVideoToken(embedEl, video);
+                continue;
+            }
+            AudioEmbed audio = AudioEmbed.parseUrl(src)
+                    .or(() -> extractAudioFromFlashVars(embedEl.attr("flashvars")))
+                    .orElse(null);
+            if (audio != null) {
+                replaceWithAudioToken(embedEl, audio);
+            } else {
+                embedEl.remove();
+            }
         }
 
-        // 4. Standalone YouTube/Vimeo watch URLs on their own paragraph (WordPress oEmbed style)
+        // 4. Standalone video/audio URLs or WordPress [soundcloud ...] shortcodes in paragraphs
         for (Element p : doc.select("p")) {
             if (p.selectFirst("img") != null) {
                 continue;
@@ -609,15 +654,76 @@ public class ContentExtractor {
                 continue;
             }
             if (p.childrenSize() == 0) {
-                VideoEmbed.parseUrl(text).ifPresent(embed -> p.text(encodeVideoToken(embed)));
+                VideoEmbed video = VideoEmbed.parseUrl(text).orElse(null);
+                if (video != null) {
+                    p.text(encodeVideoToken(video));
+                    continue;
+                }
+                AudioEmbed audio = AudioEmbed.parseUrl(text).orElse(null);
+                if (audio != null) {
+                    p.text(encodeAudioToken(audio));
+                    continue;
+                }
+                replaceSoundCloudShortcodesInParagraph(p);
             } else if (p.childrenSize() == 1 && "a".equals(p.child(0).tagName())) {
                 Element a = p.child(0);
                 String href = a.attr("href").trim();
                 String linkText = cleanText(a.text());
-                if (linkText.equals(text) && (linkText.startsWith("http://") || linkText.startsWith("https://")
-                        || linkText.startsWith("www.") || linkText.startsWith("youtu.be"))) {
-                    VideoEmbed.parseUrl(href).ifPresent(embed -> p.text(encodeVideoToken(embed)));
+                if (linkText.equals(text) && isBareMediaUrlText(linkText)) {
+                    VideoEmbed.parseUrl(href).ifPresentOrElse(
+                            embed -> p.text(encodeVideoToken(embed)),
+                            () -> AudioEmbed.parseUrl(href).ifPresent(audio -> p.text(encodeAudioToken(audio)))
+                    );
                 }
+            }
+        }
+    }
+
+    private boolean isBareMediaUrlText(String linkText) {
+        String lower = linkText.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.startsWith("www.") || lower.startsWith("youtu.be")
+                || lower.startsWith("soundcloud.com/") || lower.startsWith("open.spotify.com/")
+                || lower.startsWith("mixcloud.com/");
+    }
+
+    private void replaceSoundCloudShortcodesInParagraph(Element p) {
+        String text = p.text();
+        if (!text.toLowerCase(Locale.ROOT).contains("[soundcloud")) {
+            return;
+        }
+        Matcher matcher = SOUNDCLOUD_SHORTCODE_PATTERN.matcher(text);
+        List<AudioEmbed> embeds = new java.util.ArrayList<>();
+        StringBuilder remaining = new StringBuilder();
+        int lastEnd = 0;
+        while (matcher.find()) {
+            AudioEmbed parsed = AudioEmbed.parseWordPressShortcode(matcher.group(0)).orElse(null);
+            if (parsed != null) {
+                remaining.append(text, lastEnd, matcher.start());
+                embeds.add(parsed);
+                lastEnd = matcher.end();
+            }
+        }
+        if (embeds.isEmpty()) {
+            return;
+        }
+        remaining.append(text.substring(lastEnd));
+        String cleanedRemaining = cleanText(remaining.toString());
+        if (cleanedRemaining.isEmpty()) {
+            p.text(encodeAudioToken(embeds.get(0)));
+            Element anchor = p;
+            for (int i = 1; i < embeds.size(); i++) {
+                Element extra = new Element("p").text(encodeAudioToken(embeds.get(i)));
+                anchor.after(extra);
+                anchor = extra;
+            }
+        } else {
+            p.text(cleanedRemaining);
+            Element anchor = p;
+            for (AudioEmbed embed : embeds) {
+                Element extra = new Element("p").text(encodeAudioToken(embed));
+                anchor.after(extra);
+                anchor = extra;
             }
         }
     }
@@ -645,9 +751,71 @@ public class ContentExtractor {
         return null;
     }
 
+    private AudioEmbed extractAudioFromObject(Element object) {
+        AudioEmbed fromData = AudioEmbed.parseUrl(object.attr("data")).orElse(null);
+        if (fromData != null) {
+            return fromData;
+        }
+        for (Element param : object.select("param")) {
+            String name = param.attr("name").trim().toLowerCase(Locale.ROOT);
+            if ("movie".equals(name) || "src".equals(name)) {
+                AudioEmbed parsed = AudioEmbed.parseUrl(param.attr("value")).orElse(null);
+                if (parsed != null) {
+                    return parsed;
+                }
+            } else if ("flashvars".equals(name)) {
+                AudioEmbed parsed = extractAudioFromFlashVars(param.attr("value")).orElse(null);
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+        }
+        for (Element nestedEmbed : object.select("embed")) {
+            AudioEmbed parsed = AudioEmbed.parseUrl(nestedEmbed.attr("src"))
+                    .or(() -> extractAudioFromFlashVars(nestedEmbed.attr("flashvars")))
+                    .orElse(null);
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return null;
+    }
+
+    private java.util.Optional<AudioEmbed> extractAudioFromFlashVars(String flashVars) {
+        if (flashVars == null || flashVars.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String normalized = flashVars.replace("&amp;", "&").replace("&#038;", "&");
+        for (String pair : normalized.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            String key = pair.substring(0, eq).trim().toLowerCase(Locale.ROOT);
+            if ("url".equals(key)) {
+                String val = pair.substring(eq + 1).trim();
+                try {
+                    val = java.net.URLDecoder.decode(val, StandardCharsets.UTF_8);
+                } catch (Exception ignored) {
+                }
+                java.util.Optional<AudioEmbed> parsed = AudioEmbed.parseUrl(val);
+                if (parsed.isPresent()) {
+                    return parsed;
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     private void replaceWithVideoToken(Element el, VideoEmbed embed) {
         Element p = new Element("p");
         p.text(encodeVideoToken(embed));
+        el.replaceWith(p);
+    }
+
+    private void replaceWithAudioToken(Element el, AudioEmbed embed) {
+        Element p = new Element("p");
+        p.text(encodeAudioToken(embed));
         el.replaceWith(p);
     }
 
@@ -655,11 +823,20 @@ public class ContentExtractor {
         return VIDEO_TOKEN_PREFIX + ":" + embed.provider().key() + ":" + embed.videoId() + ":" + VIDEO_TOKEN_PREFIX;
     }
 
+    private String encodeAudioToken(AudioEmbed embed) {
+        String hex = HexFormat.of().formatHex(embed.resourceId().getBytes(StandardCharsets.UTF_8));
+        return AUDIO_TOKEN_PREFIX + embed.provider().key() + "Z" + hex + "Z" + AUDIO_TOKEN_PREFIX;
+    }
+
+    private boolean containsEmbedToken(String text) {
+        return text != null && (text.contains(VIDEO_TOKEN_PREFIX) || text.contains(AUDIO_TOKEN_PREFIX));
+    }
+
     private String restoreVideoDirectives(String markdown) {
         if (markdown == null || !markdown.contains(VIDEO_TOKEN_PREFIX)) {
             return markdown;
         }
-        java.util.regex.Matcher matcher = VIDEO_TOKEN_PATTERN.matcher(markdown);
+        Matcher matcher = VIDEO_TOKEN_PATTERN.matcher(markdown);
         StringBuilder sb = new StringBuilder(markdown.length());
         while (matcher.find()) {
             String providerKey = matcher.group(1);
@@ -668,18 +845,44 @@ public class ContentExtractor {
                     .filter(p -> VideoEmbed.isValidId(p, rawId))
                     .map(p -> "\n\n" + new VideoEmbed(p, rawId).toDirective() + "\n\n")
                     .orElse("");
-            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
         }
         matcher.appendTail(sb);
         return sb.toString();
     }
 
-    private String stripVideoTokens(String text) {
+    private String restoreAudioDirectives(String markdown) {
+        if (markdown == null || !markdown.contains(AUDIO_TOKEN_PREFIX)) {
+            return markdown;
+        }
+        Matcher matcher = AUDIO_TOKEN_PATTERN.matcher(markdown);
+        StringBuilder sb = new StringBuilder(markdown.length());
+        while (matcher.find()) {
+            String providerKey = matcher.group(1);
+            String decodedId;
+            try {
+                decodedId = new String(HexFormat.of().parseHex(matcher.group(2)), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                decodedId = null;
+            }
+            String finalId = decodedId;
+            String replacement = AudioEmbed.Provider.fromKey(providerKey)
+                    .filter(p -> AudioEmbed.isValidId(p, finalId))
+                    .map(p -> "\n\n" + new AudioEmbed(p, finalId).toDirective() + "\n\n")
+                    .orElse("");
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private String stripEmbedTokens(String text) {
         if (text == null || text.isBlank()) {
             return "";
         }
-        String withoutTokens = VIDEO_TOKEN_PATTERN.matcher(text).replaceAll(" ");
-        return VideoEmbed.stripDirectives(withoutTokens);
+        String withoutVideoTokens = VIDEO_TOKEN_PATTERN.matcher(text).replaceAll(" ");
+        String withoutAudioTokens = AUDIO_TOKEN_PATTERN.matcher(withoutVideoTokens).replaceAll(" ");
+        return AudioEmbed.stripDirectives(VideoEmbed.stripDirectives(withoutAudioTokens));
     }
 
     private void removeEmptyLinks(Document doc) {
@@ -699,6 +902,7 @@ public class ContentExtractor {
                 .replace("\r\n", "\n");
         normalized = STANDALONE_BR_LINE.matcher(normalized).replaceAll("");
         normalized = restoreVideoDirectives(normalized);
+        normalized = restoreAudioDirectives(normalized);
         normalized = separateStandaloneImageLines(normalized);
         return MULTI_NEWLINES.matcher(normalized.trim()).replaceAll("\n\n");
     }

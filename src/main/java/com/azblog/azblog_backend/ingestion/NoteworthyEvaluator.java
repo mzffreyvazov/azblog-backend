@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.ingestion;
 
+import com.azblog.azblog_backend.media.AudioEmbed;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +43,8 @@ public class NoteworthyEvaluator {
         int paragraphs = countParagraphs(bodyMarkdown, text);
         boolean hasEssayTag = hasMatchingEssayTag(tags);
         int videoCount = VideoEmbed.countInMarkdown(bodyMarkdown);
+        int audioCount = AudioEmbed.countInMarkdown(bodyMarkdown);
+        int mediaEmbedCount = videoCount + audioCount;
 
         int qualityScore = 0;
         if (wordCount >= LONG_ESSAY_WORD_COUNT) {
@@ -52,7 +55,7 @@ public class NoteworthyEvaluator {
             qualityScore += 1;
         }
 
-        if (videoCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS) {
+        if (mediaEmbedCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS) {
             qualityScore += 2;
         }
 
@@ -69,14 +72,18 @@ public class NoteworthyEvaluator {
         }
 
         boolean worthyToAutoPublish = (wordCount >= MIN_WORTHY_WORDS && qualityScore >= 3)
-                || (videoCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS && qualityScore >= 2);
+                || (mediaEmbedCount > 0 && !wireClipping && wordCount >= MIN_VIDEO_COMMENTARY_WORDS && qualityScore >= 2);
         if (worthyToAutoPublish) {
             return new Evaluation(false, null);
         }
 
         List<String> flagReasons = new ArrayList<>();
-        if (videoCount > 0 && wordCount < MIN_WORTHY_WORDS) {
+        if (videoCount > 0 && audioCount > 0 && wordCount < MIN_WORTHY_WORDS) {
+            flagReasons.add("Media yazı (" + wordCount + " söz · " + videoCount + " video, " + audioCount + " audio)");
+        } else if (videoCount > 0 && wordCount < MIN_WORTHY_WORDS) {
             flagReasons.add("Video yazı (" + wordCount + " söz · " + videoCount + " video)");
+        } else if (audioCount > 0 && wordCount < MIN_WORTHY_WORDS) {
+            flagReasons.add("Audio yazı (" + wordCount + " söz · " + audioCount + " audio)");
         } else if (wordCount < MIN_WORTHY_WORDS) {
             flagReasons.add("Qısa yazı (" + wordCount + " söz)");
         } else {

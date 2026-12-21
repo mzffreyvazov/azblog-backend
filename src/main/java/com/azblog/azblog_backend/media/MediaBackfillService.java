@@ -330,8 +330,9 @@ public class MediaBackfillService {
                         String html = httpClient.fetchUtf8(fetchUrl);
                         ContentExtractor.ExtractedContent extracted = contentExtractor.extractFromHtml(
                                 post.getCanonicalUrl(), html, blog.getExtractionConfig(), false);
-                        int videoCount = VideoEmbed.countInMarkdown(extracted.markdown());
-                        if (videoCount > 0) {
+                        int embedCount = VideoEmbed.countInMarkdown(extracted.markdown())
+                                + AudioEmbed.countInMarkdown(extracted.markdown());
+                        if (embedCount > 0) {
                             archivedBody.setBodyMarkdown(extracted.markdown());
                             archivedBodyRepository.save(archivedBody);
 
@@ -362,7 +363,7 @@ public class MediaBackfillService {
                                 postRepository.save(post);
                             }
                             updatedPosts.incrementAndGet();
-                            totalVideos.addAndGet(videoCount);
+                            totalVideos.addAndGet(embedCount);
                         }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -413,11 +414,16 @@ public class MediaBackfillService {
 
         MediaPreservationService.PreservationResult result =
                 mediaPreservationService.preserveMediaForPost(post, archivedBody, true);
+        int embedsFound = archivedBody != null
+                ? VideoEmbed.countInMarkdown(archivedBody.getBodyMarkdown())
+                  + AudioEmbed.countInMarkdown(archivedBody.getBodyMarkdown())
+                : 0;
         return new PostRepairSummary(
                 post.getId(),
                 post.getTitle(),
                 result.storedCount(),
                 result.failedCount(),
+                embedsFound,
                 reExtracted
         );
     }
@@ -442,10 +448,12 @@ public class MediaBackfillService {
                     post.getCanonicalUrl(), html, blog.getExtractionConfig(), false);
 
             int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
-            boolean hasVisualOrVideo = extracted.markdown().contains("![")
-                    || VideoEmbed.countInMarkdown(extracted.markdown()) > 0;
+            boolean hasVisualOrEmbed = extracted.markdown().contains("![")
+                    || VideoEmbed.countInMarkdown(extracted.markdown()) > 0
+                    || AudioEmbed.countInMarkdown(extracted.markdown()) > 0;
             boolean acceptable = !extracted.markdown().isBlank()
-                    && (extracted.wordCount() >= existingWords || hasVisualOrVideo);
+                    && (extracted.wordCount() >= existingWords
+                    || (hasVisualOrEmbed && extracted.wordCount() >= existingWords / 2));
             if (!acceptable) {
                 return new LiveReExtractResult(archivedBody, false);
             }
@@ -468,6 +476,18 @@ public class MediaBackfillService {
                 post.setRawText(extracted.plainText());
                 post.setExcerpt(extracted.excerpt());
                 post.setWordCount(extracted.wordCount());
+                postChanged = true;
+            }
+            if (post.getCurationStatus() == CurationStatus.PENDING) {
+                NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                        post.getTitle(),
+                        archivedBody.getBodyMarkdown(),
+                        post.getRawText(),
+                        post.getWordCount() != null ? post.getWordCount() : 0,
+                        post.getTagList()
+                );
+                post.setFlaggedForReview(eval.flaggedForReview());
+                post.setReviewReason(eval.reason());
                 postChanged = true;
             }
             if (post.getCoverImageUrl() == null || post.getCoverImageUrl().isBlank()) {
@@ -516,11 +536,12 @@ public class MediaBackfillService {
                         attempt.originalUrl(), html, blog.getExtractionConfig(), false);
 
                 int existingWords = post.getWordCount() != null ? post.getWordCount() : 0;
-                boolean hasVisualOrVideo = extracted.markdown().contains("![")
-                        || VideoEmbed.countInMarkdown(extracted.markdown()) > 0;
+                boolean hasVisualOrEmbed = extracted.markdown().contains("![")
+                        || VideoEmbed.countInMarkdown(extracted.markdown()) > 0
+                        || AudioEmbed.countInMarkdown(extracted.markdown()) > 0;
                 boolean acceptable = forceReExtract
-                        ? (!extracted.markdown().isBlank() && (extracted.wordCount() >= 10 || hasVisualOrVideo))
-                        : (!extracted.markdown().isBlank() && (extracted.wordCount() >= existingWords / 2 || hasVisualOrVideo));
+                        ? (!extracted.markdown().isBlank() && (extracted.wordCount() >= 10 || hasVisualOrEmbed))
+                        : (!extracted.markdown().isBlank() && (extracted.wordCount() >= existingWords / 2 || hasVisualOrEmbed));
 
                 if (acceptable) {
                     boolean postChanged = false;
@@ -536,6 +557,18 @@ public class MediaBackfillService {
                         post.setRawText(extracted.plainText());
                         post.setExcerpt(extracted.excerpt());
                         post.setWordCount(extracted.wordCount());
+                        postChanged = true;
+                    }
+                    if (post.getCurationStatus() == CurationStatus.PENDING) {
+                        NoteworthyEvaluator.Evaluation eval = noteworthyEvaluator.evaluate(
+                                post.getTitle(),
+                                archivedBody.getBodyMarkdown(),
+                                post.getRawText(),
+                                post.getWordCount() != null ? post.getWordCount() : 0,
+                                post.getTagList()
+                        );
+                        post.setFlaggedForReview(eval.flaggedForReview());
+                        post.setReviewReason(eval.reason());
                         postChanged = true;
                     }
 
@@ -601,7 +634,7 @@ public class MediaBackfillService {
     public record BackfillSummary(Long blogId, String blogName, int processedPosts, int storedImages, int failedImages) {
     }
 
-    public record PostRepairSummary(Long postId, String postTitle, int storedImages, int failedImages, boolean reExtracted) {
+    public record PostRepairSummary(Long postId, String postTitle, int storedImages, int failedImages, int embedsFound, boolean reExtracted) {
     }
 
     public record VideoBackfillSummary(Long blogId, String blogName, int scannedPosts, int updatedPosts, int videosFound) {

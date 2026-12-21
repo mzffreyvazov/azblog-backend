@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.post;
 
+import com.azblog.azblog_backend.media.AudioEmbed;
 import com.azblog.azblog_backend.media.MediaUrlResolver;
 import com.azblog.azblog_backend.media.VideoEmbed;
 import com.azblog.azblog_backend.text.HtmlEmphasisNormalizer;
@@ -16,6 +17,8 @@ import org.jsoup.safety.Safelist;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -32,6 +35,12 @@ public class MarkdownRendererService {
     );
     private static final Pattern VIDEO_RENDER_TOKEN = Pattern.compile(
             "^AZBLOGVIDEOSTART(youtube|vimeo|dailymotion)Z([A-Za-z0-9_-]{5,12})ZAZBLOGVIDEOEND$"
+    );
+    private static final Pattern AUDIO_DIRECTIVE_LINE = Pattern.compile(
+            "(?m)^[ \\t]*::audio\\[(soundcloud|spotify|bandcamp|mixcloud)]\\(([A-Za-z0-9_./-]{5,220})\\)[ \\t]*$"
+    );
+    private static final Pattern AUDIO_RENDER_TOKEN = Pattern.compile(
+            "^AZBLOGAUDIOSTART(soundcloud|spotify|bandcamp|mixcloud)Z([0-9a-f]{10,440})ZAZBLOGAUDIOEND$"
     );
 
     private static final Safelist READER_SAFELIST = Safelist.relaxed()
@@ -89,6 +98,7 @@ public class MarkdownRendererService {
         }
         String preparedMarkdown = GALLERY_ATTR_LINE.matcher(markdown).replaceAll("");
         preparedMarkdown = tokenizeVideoDirectives(preparedMarkdown);
+        preparedMarkdown = tokenizeAudioDirectives(preparedMarkdown);
         Node document = parser.parse(preparedMarkdown);
         String rawHtml = renderer.render(document);
         String cleaned = Jsoup.clean(rawHtml, "https://azblog.local", READER_SAFELIST,
@@ -182,6 +192,7 @@ public class MarkdownRendererService {
         }
 
         expandVideoEmbeds(doc);
+        expandAudioEmbeds(doc);
 
         return doc.body().html();
     }
@@ -200,6 +211,45 @@ public class MarkdownRendererService {
             }
             p.replaceWith(buildVideoFigure(embed));
         }
+    }
+
+    /**
+     * Expands strictly-validated audio directives ({@code ::audio[soundcloud](tracks/7207938)}) and
+     * standalone bare SoundCloud/Spotify/Mixcloud URLs into safe, responsive audio players AFTER
+     * {@code Jsoup.clean}.
+     */
+    private void expandAudioEmbeds(Document doc) {
+        for (Element p : doc.select("p")) {
+            AudioEmbed embed = detectStandaloneAudioEmbed(p);
+            if (embed == null) {
+                continue;
+            }
+            p.replaceWith(buildAudioFigure(embed));
+        }
+    }
+
+    private AudioEmbed detectStandaloneAudioEmbed(Element p) {
+        if (p.selectFirst("img") != null) {
+            return null;
+        }
+        String text = p.text().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (p.childrenSize() == 0) {
+            return parseAudioRenderToken(text)
+                    .or(() -> AudioEmbed.parseDirective(text))
+                    .or(() -> isBareUrlText(text) ? AudioEmbed.parseUrl(text) : java.util.Optional.empty())
+                    .orElse(null);
+        }
+        if (p.childrenSize() == 1 && "a".equals(p.child(0).tagName())) {
+            Element a = p.child(0);
+            String linkText = a.text().trim();
+            if (linkText.equals(text) && isBareUrlText(linkText)) {
+                return AudioEmbed.parseUrl(a.attr("href")).orElse(null);
+            }
+        }
+        return null;
     }
 
     private VideoEmbed detectStandaloneVideoEmbed(Element p) {
@@ -229,7 +279,9 @@ public class MarkdownRendererService {
     private boolean isBareUrlText(String text) {
         String lower = text.toLowerCase(java.util.Locale.ROOT);
         return (lower.startsWith("http://") || lower.startsWith("https://")
-                || lower.startsWith("www.") || lower.startsWith("youtu.be/"))
+                || lower.startsWith("www.") || lower.startsWith("youtu.be/")
+                || lower.startsWith("soundcloud.com/") || lower.startsWith("open.spotify.com/")
+                || lower.startsWith("mixcloud.com/"))
                 && !text.contains(" ");
     }
 
@@ -281,6 +333,38 @@ public class MarkdownRendererService {
         return figure;
     }
 
+    private Element buildAudioFigure(AudioEmbed embed) {
+        Element figure = new Element("figure")
+                .addClass("reader-audio")
+                .attr("data-audio-provider", embed.provider().key());
+
+        Element frame = figure.appendElement("div").addClass("reader-audio-frame");
+        String modifier = embed.frameModifierClass();
+        if (!modifier.isEmpty()) {
+            frame.addClass(modifier);
+        }
+        frame.appendElement("iframe")
+                .attr("src", embed.embedUrl())
+                .attr("title", embed.provider().displayName() + " audio")
+                .attr("loading", "lazy")
+                .attr("referrerpolicy", "strict-origin-when-cross-origin")
+                .attr("allow", "autoplay; encrypted-media");
+
+        Element caption = figure.appendElement("figcaption").addClass("reader-audio-caption");
+        String externalUrl = embed.externalUrl();
+        if (externalUrl != null) {
+            caption.appendElement("a")
+                    .attr("href", externalUrl)
+                    .attr("target", "_blank")
+                    .attr("rel", "noopener noreferrer")
+                    .text(embed.provider().externalLabelAz());
+        } else {
+            caption.text(embed.provider().displayName());
+        }
+
+        return figure;
+    }
+
     /**
      * Converts standalone {@code ::video[provider](id)} lines into non-Markdown-link tokens
      * prior to Flexmark parsing so {@code [provider](id)} is never interpreted as a relative hyperlink.
@@ -312,5 +396,43 @@ public class MarkdownRendererService {
         return VideoEmbed.Provider.fromKey(m.group(1))
                 .filter(p -> VideoEmbed.isValidId(p, m.group(2)))
                 .map(p -> new VideoEmbed(p, m.group(2)));
+    }
+
+    private String tokenizeAudioDirectives(String markdown) {
+        if (markdown == null || !markdown.contains("::audio[")) {
+            return markdown;
+        }
+        java.util.regex.Matcher matcher = AUDIO_DIRECTIVE_LINE.matcher(markdown);
+        StringBuilder sb = new StringBuilder(markdown.length());
+        while (matcher.find()) {
+            String providerKey = matcher.group(1);
+            String id = matcher.group(2);
+            String replacement = AudioEmbed.Provider.fromKey(providerKey)
+                    .filter(p -> AudioEmbed.isValidId(p, id))
+                    .map(p -> "AZBLOGAUDIOSTART" + p.key() + "Z"
+                            + HexFormat.of().formatHex(id.getBytes(StandardCharsets.UTF_8))
+                            + "ZAZBLOGAUDIOEND")
+                    .orElse(matcher.group(0));
+            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private java.util.Optional<AudioEmbed> parseAudioRenderToken(String text) {
+        java.util.regex.Matcher m = AUDIO_RENDER_TOKEN.matcher(text);
+        if (!m.matches()) {
+            return java.util.Optional.empty();
+        }
+        String decodedId;
+        try {
+            decodedId = new String(HexFormat.of().parseHex(m.group(2)), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return java.util.Optional.empty();
+        }
+        String finalId = decodedId;
+        return AudioEmbed.Provider.fromKey(m.group(1))
+                .filter(p -> AudioEmbed.isValidId(p, finalId))
+                .map(p -> new AudioEmbed(p, finalId));
     }
 }

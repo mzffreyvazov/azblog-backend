@@ -248,7 +248,7 @@ public class AdminTriageController {
                 "Mənbə #" + blogId + " video bərpası",
                 () -> {
                     MediaBackfillService.VideoBackfillSummary summary = mediaBackfillService.backfillVideoEmbedsForBlog(blogId, limit);
-                    return String.format("%s: %d yazı skan edildi, %d yazıda %d video bərpa edildi.",
+                    return String.format("%s: %d yazı skan edildi, %d yazıda %d embed bərpa edildi.",
                             summary.blogName(), summary.scannedPosts(), summary.updatedPosts(), summary.videosFound());
                 },
                 redirectAttributes
@@ -433,8 +433,8 @@ public class AdminTriageController {
                                   RedirectAttributes redirectAttributes) {
         MediaBackfillService.PostRepairSummary summary = mediaBackfillService.repairPostMedia(id);
         redirectAttributes.addFlashAttribute("flashMessage",
-                String.format("Şəkillər bərpa edildi (“%s”): %d şəkil saxlandı, %d xəta.",
-                        summary.postTitle(), summary.storedImages(), summary.failedImages()));
+                String.format("Media bərpa edildi (“%s”): %d şəkil, %d embed (%d xəta).",
+                        summary.postTitle(), summary.storedImages(), summary.embedsFound(), summary.failedImages()));
         if ("reader".equalsIgnoreCase(returnTo)) {
             return "redirect:" + buildReaderRedirectUrl(id, returnStatus, returnAuthor, returnPage);
         }

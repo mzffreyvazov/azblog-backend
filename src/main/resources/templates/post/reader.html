@@ -104,7 +104,7 @@
                     <button type="submit"
                             th:if="${post.effectiveHostingMode.name() == 'ARCHIVED_MIRROR' or post.waybackUrl != null}"
                             th:formaction="@{/admin/triage/{id}/repair-media(id=${post.id})}"
-                            class="btn btn-repair">Şəkilləri bərpa et</button>
+                            class="btn btn-repair">Media və embedləri bərpa et</button>
                 </div>
             </form>
 

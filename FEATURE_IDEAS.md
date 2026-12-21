@@ -384,3 +384,54 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ### Implementation Sketch
 - On page load (and/or when the active topic chip changes), locate the active topic pill inside the horizontal topic scroller and scroll it into view (`scrollIntoView({ inline: 'center', block: 'nearest' })` or direct `scrollLeft` calculation) — optionally keeping it visually centered or near the leading edge with comfortable padding, while avoiding jarring vertical page jumps.
+
+---
+
+## 24. Active Cultural Spaces & Events Directory (`Teatrlar`, `Tamaşalar`, `Kino nümayişləri`, etc.) — ⏳ Planned
+
+### Idea
+- Extend `azblog` beyond written essays with a dedicated section highlighting active Azerbaijani cultural spaces and events—such as **`Teatrlar`** (theaters), **`Tamaşalar`** (plays/performances), **`Kino nümayişləri`** (film screenings), exhibitions, book talks, and community gatherings.
+- Give readers a single curated place to discover living cultural spaces and upcoming programs alongside essays, reviews, and archival writing on those same venues and events.
+
+### Implementation Sketch
+- **Data Model (Flyway migration):**
+  - `cultural_spaces` (`id`, `name`, `slug`, `category` [`THEATER`, `CINEMA`, `GALLERY`, `BOOKSHOP`, `CULTURAL_CENTER`, `OTHER`], `city`, `address`, `description`, `website_url`, `social_links JSONB`, `is_active BOOLEAN`, `created_at`, `updated_at`).
+  - `cultural_events` (`id`, `space_id REFERENCES cultural_spaces(id)`, `title`, `category` [`PLAY`, `SCREENING`, `EXHIBITION`, `TALK`, `CONCERT`, `OTHER`], `description`, `starts_at TIMESTAMPTZ`, `ends_at TIMESTAMPTZ`, `ticket_url`, `source_url`, `status` [`UPCOMING`, `PAST`, `CANCELLED`]).
+- **Public Routes & Discovery:**
+  - Dedicated `/culture` (or `/mədəniyyət` / `/spaces`) directory with category filter pills (`Teatrlar`, `Tamaşalar`, `Kino nümayişləri`, etc.), active spaces list, and an upcoming-events view.
+  - Cross-link related essays/reviews from `posts` (via topics/tags or optional `space_id` / `event_id` references) so readers can move seamlessly between events and critical writing.
+- **Curation & Admin:**
+  - Lightweight CRUD form in `/admin` (plus optional periodic import from official venue pages/feeds or reader submissions via §18 feedback).
+
+---
+
+## 25. MCP Server for Research, Search & Agent Integration — ⏳ Planned
+
+### Idea
+- Expose a **Model Context Protocol (MCP)** server for `azblog` so external sites, AI assistants, and research agents can directly search, browse, and pull structured context from the archive without brittle HTML scraping.
+- Make cross-archive research, citation lookup, author bibliography discovery, and topic exploration effortless for external tools and workflows.
+
+### Implementation Sketch
+- **Read-Only Public Tool Surface:**
+  - `search_posts` (keyword/hybrid query with `topic`, `author`, `source`, `date_from`, `date_to`, `hosting_mode`, and pagination filters).
+  - `get_post` (metadata, canonical/Wayback URL, effective hosting mode, citations/backlinks, and mirrored Markdown body when available; metadata + canonical link only for `EXTERNAL_LINK` posts).
+  - `list_authors` / `get_author` (unified author profile, aliases, bio, and bibliography across all blogs).
+  - `list_sources` (ingested blogs/publications with activity status, hosting mode, and post counts).
+  - `list_topics` (canonical taxonomy with post counts).
+  - Optional: `get_backlinks` (posts citing a given post via `post_links`).
+- **Transport & Packaging:**
+  - Expose a remote Streamable HTTP / SSE MCP endpoint backed directly by `azblog`'s read-only service/API layer (or a lightweight companion MCP package wrapping the public `/api/*` JSON endpoints) with zero auth required for public read-only search.
+  - Add sensible rate limiting, bounded page sizes, and clear attribution metadata (`azblog` URL, original `canonical_url`, `wayback_url`, author) in every tool response.
+
+---
+
+## 26. Rebalance `FEATURED` Post Ranking in the Main Feed — ⏳ Planned (Extends §11)
+
+### Idea
+- Currently, `FeedRankingService` (§11) assigns `FEATURED` posts double the editorial weight of `PUBLISHED` posts (`1.0` vs `0.5`), causing featured posts to crowd the top of the main feed and reappear too frequently.
+- Adjust the ranking algorithm so `FEATURED` posts get a softer boost (or controlled placement/decay) and regular `PUBLISHED` essays remain prominent across the main feed.
+
+### Implementation Sketch
+- Lower and externalize the `FEATURED` vs `PUBLISHED` editorial weights (e.g., `azblog.feed.featured-weight` vs `published-weight`) instead of hardcoding `1.0` / `0.5`, narrowing the gap so strong/fresh/jittered `PUBLISHED` posts regularly outrank older `FEATURED` ones.
+- Consider adding a **featured boost decay** (stronger boost shortly after `curated_at`, tapering off over time) and/or a **featured-spacing/cap penalty** in Pass 2 (e.g., capping how many `FEATURED` posts can appear in the first page or applying a streak penalty when featured posts are picked back-to-back).
+- Combine cleanly with §21's shorter time-bucket re-rank interval so featured posts rotate naturally instead of sticking to the top.

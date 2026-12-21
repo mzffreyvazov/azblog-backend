@@ -218,7 +218,9 @@ class DeploymentHardeningTest {
                 .andExpect(header().string("Content-Security-Policy", containsString("default-src 'self'")))
                 .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
                 .andExpect(header().string("Content-Security-Policy", containsString("form-action 'self'")))
-                .andExpect(header().string("Content-Security-Policy", containsString("frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com")))
+                .andExpect(header().string("Content-Security-Policy", containsString(
+                        "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.dailymotion.com "
+                                + "https://w.soundcloud.com https://open.spotify.com https://bandcamp.com https://player-widget.mixcloud.com")))
                 .andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
                 .andExpect(header().string("Content-Security-Policy", not(containsString("'unsafe-inline'"))));
     }
