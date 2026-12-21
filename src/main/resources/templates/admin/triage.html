@@ -52,7 +52,12 @@
 
     <details class="sources-panel" aria-label="Mənbələr">
         <summary class="sources-panel-summary">
-            <span class="sources-panel-title" th:text="'Qeydiyyatlı Mənbələr (' + ${#lists.size(blogs)} + ')'">Qeydiyyatlı Mənbələr</span>
+            <span class="sources-panel-title">
+                <span th:text="'Qeydiyyatlı Mənbələr (' + ${#lists.size(blogs)} + ')'">Qeydiyyatlı Mənbələr</span>
+                <span th:if="${uncrawledBlogCount > 0}"
+                      class="noteworthy-badge"
+                      th:text="${uncrawledBlogCount} + ' yeni · çəkilməyib'">0 yeni</span>
+            </span>
             <span class="sources-panel-hint">İdarə etmək üçün aç ▾</span>
         </summary>
         <div class="sources-panel-head">
@@ -67,10 +72,19 @@
             </form>
         </div>
         <div class="sources-list">
-            <div th:each="b : ${blogs}" class="source-row">
+            <div th:each="b : ${blogs}"
+                 class="source-row"
+                 th:classappend="${b.lastCrawledAt == null} ? ' source-row--new' : ''">
                 <div>
-                    <div class="source-name" th:text="${b.name}">Mənbə</div>
+                    <div class="source-name">
+                        <span th:text="${b.name}">Mənbə</span>
+                        <span th:if="${b.lastCrawledAt == null and blogPostCounts.getOrDefault(b.id, 0L) == 0L}"
+                              class="noteworthy-badge">Yeni · Çəkilməyib</span>
+                        <span th:if="${b.lastCrawledAt == null and blogPostCounts.getOrDefault(b.id, 0L) > 0L}"
+                              class="noteworthy-badge">Yarımçıq</span>
+                    </div>
                     <div class="source-meta">
+                        <span th:text="${blogPostCounts.getOrDefault(b.id, 0L)} + ' yazı'">0 yazı</span> ·
                         <span th:text="${b.ingestMethod}">RSS</span> ·
                         <span th:text="${b.activityStatus}">ACTIVE</span> ·
                         <span th:text="${b.requiresTriage} ? 'Keyfiyyət filtri aktiv' : 'Hamısı avtomatik dərc'">Rejim</span>

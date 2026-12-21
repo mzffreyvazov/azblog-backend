@@ -1,5 +1,6 @@
 package com.azblog.azblog_backend.web;
 
+import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.BlogRepository;
 import com.azblog.azblog_backend.ingestion.IngestionOrchestrator;
 import com.azblog.azblog_backend.ingestion.IngestionResult;
@@ -30,6 +31,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,7 +110,19 @@ public class AdminTriageController {
         model.addAttribute("activeAuthor", cleanAuthor != null ? cleanAuthor : "");
         model.addAttribute("authorOptions", triageService.getAuthorsWithCounts(status));
         model.addAttribute("statusCounts", triageService.getStatusCounts(cleanAuthor));
-        model.addAttribute("blogs", blogRepository.findAllByOrderByNameAsc());
+        Map<Long, Long> blogPostCounts = triageService.getPostCountsByBlog();
+        List<Blog> orderedBlogs = blogRepository.findAllByOrderByNameAsc().stream()
+                .sorted(Comparator
+                        .comparing((Blog b) -> b.getLastCrawledAt() != null)
+                        .thenComparing(b -> b.getLastCrawledAt() == null && blogPostCounts.getOrDefault(b.getId(), 0L) > 0)
+                        .thenComparing(Blog::getName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        long uncrawledBlogCount = orderedBlogs.stream()
+                .filter(b -> b.getLastCrawledAt() == null)
+                .count();
+        model.addAttribute("blogs", orderedBlogs);
+        model.addAttribute("blogPostCounts", blogPostCounts);
+        model.addAttribute("uncrawledBlogCount", uncrawledBlogCount);
         model.addAttribute("adminJobs", adminJobCoordinator.getRecentJobs());
         model.addAttribute("activeMode", "");
         model.addAttribute("activeSource", "");

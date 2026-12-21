@@ -79,6 +79,14 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """)
     List<Object[]> countPublicPostsByBlog(@Param("statuses") Collection<CurationStatus> statuses);
 
+    @Query("""
+            SELECT b.id, COUNT(p)
+            FROM Post p
+            JOIN p.blog b
+            GROUP BY b.id
+            """)
+    List<Object[]> countAllPostsByBlog();
+
     @Query("SELECT p FROM Post p JOIN FETCH p.blog b LEFT JOIN FETCH p.authorEntity a")
     List<Post> findAllWithBlog();
 

@@ -668,10 +668,16 @@ a {
 .source-row {
   padding: 16px 18px;
   border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.source-row--new {
+  background: rgba(155, 28, 36, 0.055);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .source-row:last-child {
@@ -682,6 +688,10 @@ a {
   font-weight: 600;
   font-size: 0.95rem;
   margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .source-meta {
@@ -1931,6 +1941,10 @@ a {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .sources-panel-hint {
   font-size: 0.78rem;

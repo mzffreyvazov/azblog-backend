@@ -179,6 +179,17 @@ public class TriageService {
         return options;
     }
 
+    @Transactional(readOnly = true)
+    public Map<Long, Long> getPostCountsByBlog() {
+        Map<Long, Long> counts = new java.util.HashMap<>();
+        for (Object[] row : postRepository.countAllPostsByBlog()) {
+            if (row[0] != null && row[1] != null) {
+                counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+        }
+        return counts;
+    }
+
     @Transactional
     @CacheEvict(cacheNames = {
             CacheConfig.DAILY_RANKED_FEED,
