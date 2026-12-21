@@ -435,3 +435,22 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - Lower and externalize the `FEATURED` vs `PUBLISHED` editorial weights (e.g., `azblog.feed.featured-weight` vs `published-weight`) instead of hardcoding `1.0` / `0.5`, narrowing the gap so strong/fresh/jittered `PUBLISHED` posts regularly outrank older `FEATURED` ones.
 - Consider adding a **featured boost decay** (stronger boost shortly after `curated_at`, tapering off over time) and/or a **featured-spacing/cap penalty** in Pass 2 (e.g., capping how many `FEATURED` posts can appear in the first page or applying a streak penalty when featured posts are picked back-to-back).
 - Combine cleanly with §21's shorter time-bucket re-rank interval so featured posts rotate naturally instead of sticking to the top.
+
+---
+
+## 27. Book Recommendations Directory (`Kitab tövsiyələri`) — ⏳ Planned
+
+### Idea
+- Surface all books recommended or reviewed across ingested Azerbaijani blogs in one dedicated **`Kitab tövsiyələri`** section.
+- For each book, show key details (title, book author, cover/note) alongside direct links to the **original post(s)** where it was recommended and to the **recommender's author profile** (`/authors/{slug}`).
+
+### Implementation Sketch
+- **Data Model (Flyway migration):**
+  - `books` (`id`, `title`, `author_name`, `slug`, `language`, `year`, `cover_url`, `external_url` [e.g., Goodreads/publisher], `created_at`).
+  - `book_recommendations` (`id`, `book_id REFERENCES books(id)`, `post_id REFERENCES posts(id)`, `recommender_author_id REFERENCES authors(id)`, `excerpt TEXT`, `rating` nullable, `created_at`) so the same book recommended by multiple bloggers aggregates cleanly under one entry.
+- **Public Route & Discovery:**
+  - Dedicated `/books` (or `/kitablar`) page listing recommended books (searchable/filterable by genre, language, book author, or recommender), showing how many posts/authors mention each book, with links to `/posts/{id}` (or external canonical URL) and `/authors/{slug}`.
+  - Cross-link a compact *"Tövsiyə olunan kitablar"* badge/box on `/posts/{id}` and on `/authors/{slug}` when recommendations exist.
+- **Curation & Extraction:**
+  - Manual add/edit in `/admin` (including flagging books directly from `/admin/triage` or `/posts/{id}`).
+  - Optional future pass: assist discovery by scanning posts tagged with `Ədəbiyyat` / `Kitab` / `kitab tövsiyəsi` (or using an LLM extraction queue for curator approval).

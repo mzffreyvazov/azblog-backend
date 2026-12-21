@@ -10,9 +10,9 @@
 
 ---
 
-## 1. Already Fetched / Onboarded (27)
+## 1. Already Fetched / Onboarded (37)
 
-> *Last synced with live local database: `2026-12-21` (**27** sources, **3,144** total posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified authors, **3,946** stored local images, **2,947** tracked outbound links).*
+> *Last synced with live local database: `2026-12-21` (**27** ingested locally + **10** newly registered in `sources.yaml` pending production ingest; **3,144** local posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified local authors, **3,946** stored local images, **2,947** tracked outbound links).*
 
 | Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -43,10 +43,20 @@
 | Emil Bağırov | https://sakitoglu.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **72** (`56` / `16`) | 1 | `244` stored (`0` failed) | `71` pre-2015 mirrored + `1` 2015 external (2010–2015); photo-rich; unified under `/authors/emil-bagirov` · *(local DB; pending Heroku ingest)* |
 | Ülvi Telmansoy | https://telmansoy.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **43** (`16` / `27`) | 1 | `72` stored (`7` failed) | `42` mirrored bodies (2010–2012); unified under `/authors/ulvi-telmansoy` · *(local DB; pending Heroku ingest)* |
 | Etibar Salmanlı | https://etibarli.wordpress.com/ | `WORDPRESS_COM_API` | `ACTIVE` / Hybrid `<2015` | **400** (`302` / `98`) | 1 | `975` stored (`39` failed) | `380` pre-2015 mirrored + `20` post-2015 external (2010–2026); active blog; unified under `/authors/etibar-salmanli` · *(local DB; pending Heroku ingest)* |
+| Kamal Ələkbərov | https://obrazlar.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~39** *(pending ingest)* | 1 | — | Verified live (2010–2014, `e-Kamal`); unified under `/authors/kamal-elekberov` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Kənan Qasımlı | https://qasimli.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~39** *(pending ingest)* | 1 | — | Verified live (2011–2013); unified under `/authors/kenan-qasimli` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Murad Əhməd | https://muradahmed.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~17** *(pending ingest)* | 1 | — | Verified live (2011); unified under `/authors/murad-ehmed` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Pünhan İmam | https://punhani.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~16** *(pending ingest)* | 1 | — | Verified live (2011–2012); unified under `/authors/punhan-imam` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Elmir Mirzəyev | https://elmirmirzoev.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~14** *(pending ingest)* | 1 | — | Verified live (2010–2013); unified under `/authors/elmir-mirzeyev` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Hacı Hacılı | https://hajishoot.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~22** *(pending ingest)* | 1 | — | Verified live (2011); unified under `/authors/haci-hacili` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Vüsalə Əlibəyli | https://alibayli.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~12** *(pending ingest)* | 1 | — | Verified live (2009); unified under `/authors/vusale-elibeyli` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Xancan Kərimov | https://xancano.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~30** *(pending ingest)* | 1 | — | Verified live (2010–2019); unified under `/authors/xancan-kerimov` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Cabbar Savalanlı | https://jabbarsavalan.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~39** *(pending ingest)* | 1 | — | Verified live (2011–2012); unified under `/authors/cabbar-savalanli` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Rəşad Babalı | https://reschadbabali.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~276** *(pending ingest)* | 1 | — | Verified live (2010–2018); unified under `/authors/resad-babali` · *(registered in `sources.yaml`, pending Heroku ingest)* |
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (7)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (8)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
@@ -57,36 +67,31 @@
 | http://tebrizoner.blogspot.com/ | Təbriz Önər | Live | Təbriz Önərin bloqu |
 | http://mammadova.blogspot.com/ | Ulduz *(check)* | Live | Ulduzun bloqu — verify exact author name |
 | https://ol-az.blogspot.com/ | Multiple authors | Live (old) | Older live Blogspot version of `ol-az.org` (Wayback archive entry in Section 4) |
+| https://profliqa.blogspot.com/ | Multiple authors | Live (dormant) | Live but no longer maintained; extract distinct author list for follow-up research |
 
 ---
 
-## 3. Backlog — Live / Accessible WordPress.com, LiveJournal, Tumblr & Other (23)
+## 3. Backlog — Live / Accessible WordPress.com, LiveJournal, Tumblr & Other (17)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
 | https://ateistadam.wordpress.com/ | — | Live | Identify author & contact if available |
 | https://akarimli.wordpress.com/ | Əli Kərimli | Live | — |
-| https://elmirmirzoev.wordpress.com/ | Elmir Mirzəyev | Live | — |
 | https://kritikaparat.wordpress.com/ | Unknown | Live | Research & identify who is behind this blog during ingestion |
-| https://hajishoot.wordpress.com/ | Hacı Hacılı | Live | — |
 | https://journaleast.wordpress.com/ | Multiple authors | Live | Journalism site; extract a complete separate list of all authors for follow-up research |
-| https://qasimli.wordpress.com/ | Kənan Qasımlı | Live | — |
-| http://muradahmed.wordpress.com/ | Murad Əhməd | Live | — |
 | https://nalab.wordpress.com/ | NA's Lab | Live | — |
-| https://punhani.wordpress.com/ | Pünhan İmam | Live | — |
-| https://reschadbabali.wordpress.com/ | Rəşad Babalı | Live | — |
 | https://worldandwe.wordpress.com/ | Rza Kazımov | Live / Check Archive | Verify live availability + Wayback snapshots |
 | https://turkhan.wordpress.com/ | Turxan Kərimov | Live | — |
 | https://ahmedphoto.wordpress.com/ | Əhməd Muxtar | Live | **Photo blog** (high value — image preservation essential); Facebook profile: https://www.facebook.com/profile.php?id=100063503772932 |
 | https://zzamanli.wordpress.com/ | Ülvi Həsənli | Live | "Mənim bloqum" — same author as `hipermilli.blogspot.com` (unify under `/authors/ulvi-hesenli`) |
 | https://brainreformer.wordpress.com/ | — | Live | "One Schizophrenic's blog" — identify author & contact if available |
-| https://obrazlar.wordpress.com/ | Kamal Ələkbərov | Live | — |
-| https://alibayli.wordpress.com/ | Vüsalə Əlibəyli | Live (old) | — |
 | https://ilgarmammadov.livejournal.com/ | İlqar Məmmədov | Live (LiveJournal) | LiveJournal platform — will need LiveJournal/Atom ingestion support |
 | https://telmansoy.livejournal.com/ | Ülvi Telmansoy | Live (LiveJournal) | Same author as `telmansoy.wordpress.com` (unify under `/authors/ulvi-telmansoy`); LiveJournal/Atom ingestion support needed |
 | https://ayxantan.tumblr.com/ | Ayxan Tanı | Live (Tumblr) | Tumblr platform — will need Tumblr RSS/API or HTML ingestion support |
 | https://www.rferl.org/author/rfe-rls-azerbaijani-service/uvv_qr | RFE/RL's Azerbaijani Service | Live (RSS) | RSS feed available on the author page |
 | https://mzffreyvazov-me.vercel.app/ | Müzəffər Eyvazov | Live | Curator's own site — skip Wayback check; **flag all posts for triage** (curator will manually select which to publish) |
+| https://www.musavat.biz/author/elnur-mecidli_161 | Elnur Məcidli | Live | Check/find other possible websites or blogs by this author |
+| https://varyox.az/ | Multiple authors | Live | Multi-author site — extract distinct author list for follow-up research |
 
 ---
 
@@ -140,9 +145,9 @@
 
 | Metric | Count |
 | :--- | :---: |
-| **Total sites tracked** | **96** |
-| **Already fetched & onboarded** | **27** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`) |
-| **Remaining in backlog** | **69** (`7` Live/Check Blogspot + `23` Live/Check WordPress/LiveJournal/Tumblr/Other + `39` Wayback Archives) |
+| **Total sites tracked** | **101** |
+| **Already fetched & onboarded** | **37** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`) |
+| **Remaining in backlog** | **64** (`8` Live/Check Blogspot + `17` Live/Check WordPress/LiveJournal/Tumblr/Other + `39` Wayback Archives) |
 | **Total ingested posts** | **3,144** (`2,825` published/featured · `310` pending triage · `9` rejected · `2,835` locally mirrored) |
 | **Unified canonical authors (`authors` table)** | **54** |
 | **Preserved local media assets** | **3,946 `STORED`** |

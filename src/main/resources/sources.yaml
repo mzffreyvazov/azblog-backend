@@ -386,3 +386,93 @@ sources:
     activity_status: ACTIVE
     mirror_before_date: "2015-01-01"
     requires_triage: true
+
+  - name: "Kamal Ələkbərov"
+    author: "Kamal Ələkbərov"
+    base_url: "https://obrazlar.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Kənan Qasımlı"
+    author: "Kənan Qasımlı"
+    base_url: "https://qasimli.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Murad Əhməd"
+    author: "Murad Əhməd"
+    base_url: "https://muradahmed.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Pünhan İmam"
+    author: "Pünhan İmam"
+    base_url: "https://punhani.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Elmir Mirzəyev"
+    author: "Elmir Mirzəyev"
+    base_url: "https://elmirmirzoev.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Hacı Hacılı"
+    author: "Hacı Hacılı"
+    base_url: "https://hajishoot.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Vüsalə Əlibəyli"
+    author: "Vüsalə Əlibəyli"
+    base_url: "https://alibayli.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Xancan Kərimov"
+    author: "Xancan Kərimov"
+    base_url: "https://xancano.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Cabbar Savalanlı"
+    author: "Cabbar Savalanlı"
+    base_url: "https://jabbarsavalan.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Rəşad Babalı"
+    author: "Rəşad Babalı"
+    base_url: "https://reschadbabali.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true

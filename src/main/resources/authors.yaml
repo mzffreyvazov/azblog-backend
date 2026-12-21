@@ -187,3 +187,79 @@ authors:
     aliases:
       - "Etibar Salmanli"
       - "etibarli"
+
+  - display_name: "Kamal Ələkbərov"
+    slug: "kamal-elekberov"
+    aliases:
+      - "Kamal Elekberov"
+      - "Kamal Alakbarov"
+      - "obrazlar"
+      - "e-Kamal"
+
+  - display_name: "Kənan Qasımlı"
+    slug: "kenan-qasimli"
+    aliases:
+      - "Kenan Qasimli"
+      - "Kanan Gasimli"
+      - "Kenanbaycan"
+      - "kenanbaycan"
+      - "qasimli"
+
+  - display_name: "Murad Əhməd"
+    slug: "murad-ehmed"
+    aliases:
+      - "Murad Ahmed"
+      - "Murad Ehmed"
+      - "muradahmed"
+
+  - display_name: "Pünhan İmam"
+    slug: "punhan-imam"
+    aliases:
+      - "Punhan Imam"
+      - "Punhani"
+      - "punhani"
+
+  - display_name: "Elmir Mirzəyev"
+    slug: "elmir-mirzeyev"
+    aliases:
+      - "Elmir Mirzoev"
+      - "Elmir Mirzeyev"
+      - "Elmir Mirzayev"
+      - "elmirmirzoev"
+
+  - display_name: "Hacı Hacılı"
+    slug: "haci-hacili"
+    aliases:
+      - "Haci Hacili"
+      - "Haji Hajili"
+      - "hajishoot"
+
+  - display_name: "Vüsalə Əlibəyli"
+    slug: "vusale-elibeyli"
+    aliases:
+      - "Vusala Alibayli"
+      - "Vusale Elibeyli"
+      - "alibayli"
+
+  - display_name: "Xancan Kərimov"
+    slug: "xancan-kerimov"
+    aliases:
+      - "Xancan Kerimov"
+      - "Khanjan Karimov"
+      - "xancano"
+
+  - display_name: "Cabbar Savalanlı"
+    slug: "cabbar-savalanli"
+    aliases:
+      - "Cabbar Savalanli"
+      - "Jabbar Savalanli"
+      - "Jabbar Savalan"
+      - "jabbarsavalan"
+
+  - display_name: "Rəşad Babalı"
+    slug: "resad-babali"
+    aliases:
+      - "Resad Babali"
+      - "Rashad Babali"
+      - "Reschadbabali"
+      - "reschadbabali"
