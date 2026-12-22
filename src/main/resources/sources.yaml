@@ -476,3 +476,111 @@ sources:
     activity_status: DORMANT_LIVE
     mirror_before_date: "2015-01-01"
     requires_triage: true
+
+  - name: "Kritikaparat"
+    author: "Kritikaparat"
+    base_url: "https://kritikaparat.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Ateist adam"
+    author: "Ateist adam"
+    base_url: "https://ateistadam.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "NA's Lab"
+    author: "NA's Lab"
+    base_url: "https://nalab.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Rza Kazımov"
+    author: "Rza Kazımov"
+    base_url: "https://worldandwe.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Ziya Zamanlı"
+    author: "Ziya Zamanlı"
+    base_url: "https://zzamanli.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "One Schizophrenic's blog"
+    author: "ismailnur"
+    base_url: "https://brainreformer.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Turxan Kərimov"
+    author: "Turxan Kərimov"
+    base_url: "https://turkhan.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Şahnaz Həsənova"
+    author: "Şahnaz Həsənova"
+    base_url: "https://kingwhim.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Əli İsmayılov"
+    author: "Əli İsmayılov"
+    base_url: "https://xeyali.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Təbriz Önər"
+    author: "Təbriz Önər"
+    base_url: "https://tebrizoner.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"

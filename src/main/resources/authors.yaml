@@ -263,3 +263,73 @@ authors:
       - "Rashad Babali"
       - "Reschadbabali"
       - "reschadbabali"
+
+  - display_name: "Kritikaparat"
+    slug: "kritikaparat"
+    bio: "Əli Novruzov, Cavid Ramazanov və Mirmehdi Ağaoğlunun təqdimatında Azərbaycanın ədəbi-mədəni gündəliyi haqqında podkast."
+    aliases:
+      - "kritikaparat"
+      - "netolchok"
+      - "netolchok!"
+
+  - display_name: "Ateist adam"
+    slug: "ateist-adam"
+    aliases:
+      - "ateistadam"
+
+  - display_name: "NA's Lab"
+    slug: "nas-lab"
+    aliases:
+      - "nalab"
+
+  - display_name: "Rza Kazımov"
+    slug: "rza-kazimov"
+    aliases:
+      - "Rza Kazimov"
+      - "rzakazimov"
+      - "worldandwe"
+
+  - display_name: "Ziya Zamanlı"
+    slug: "ziya-zamanli"
+    aliases:
+      - "Ziya Zamanli"
+      - "ziyazamanli"
+      - "zzamanli"
+      - "Jan Fransua Lorinin blogu"
+
+  - display_name: "ismailnur"
+    slug: "ismailnur"
+    aliases:
+      - "brainreformer"
+      - "One Schizophrenic's blog"
+
+  - display_name: "Turxan Kərimov"
+    slug: "turxan-kerimov"
+    aliases:
+      - "Turxan Kerimov"
+      - "Turkhan Karimov"
+      - "turkhan"
+
+  - display_name: "Şahnaz Həsənova"
+    slug: "sahnaz-hesenova"
+    aliases:
+      - "Sahnaz Hesenova"
+      - "Shahnaz Hasanova"
+      - "kingwhim"
+      - "Dünya dağılmayacaq"
+
+  - display_name: "Əli İsmayılov"
+    slug: "eli-ismayilov"
+    aliases:
+      - "Eli Ismayilov"
+      - "Ali Ismayilov"
+      - "xeyali"
+      - "Təsəvvür elə ki"
+
+  - display_name: "Təbriz Önər"
+    slug: "tebriz-oner"
+    aliases:
+      - "Tebriz Oner"
+      - "Tabriz Oner"
+      - "tebrizoner"
+      - "toofiy"
