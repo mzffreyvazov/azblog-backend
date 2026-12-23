@@ -333,3 +333,37 @@ authors:
       - "Tabriz Oner"
       - "tebrizoner"
       - "toofiy"
+
+  - display_name: "Ərəstun Oruclu"
+    slug: "erestun-oruclu"
+    aliases:
+      - "Erestun Oruclu"
+      - "Arastun Orujlu"
+      - "arastunorujlu"
+
+  - display_name: "İsa Qəmbər"
+    slug: "isa-qember"
+    aliases:
+      - "Isa Qember"
+      - "Isa Gambar"
+      - "isagambar"
+
+  - display_name: "Əli Kərimli"
+    slug: "eli-kerimli"
+    aliases:
+      - "Eli Kerimli"
+      - "Ali Karimli"
+      - "akarimli"
+
+  - display_name: "Aygül Salehova"
+    slug: "aygul-salehova"
+    aliases:
+      - "Aygul Salehova"
+      - "ayukutopik"
+
+  - display_name: "Cavid Qocalı"
+    slug: "cavid-qocali"
+    aliases:
+      - "Cavid Qocali"
+      - "Javid Gojali"
+      - "cavidqocali"

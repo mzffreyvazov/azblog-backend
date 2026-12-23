@@ -584,3 +584,153 @@ sources:
         - "/search/"
         - "/p/"
         - "/feeds/"
+
+  - name: "Ərəstun Oruclu"
+    author: "Ərəstun Oruclu"
+    base_url: "http://arastunorujlu.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "İsa Qəmbər"
+    author: "İsa Qəmbər"
+    base_url: "https://isagambar.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "OL! (Blogspot)"
+    base_url: "https://ol-az.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+
+  - name: "Əli Kərimli"
+    author: "Əli Kərimli"
+    base_url: "https://akarimli.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "JournalEast"
+    base_url: "https://journaleast.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Əhməd Muxtar"
+    author: "Əhməd Muxtar"
+    base_url: "https://ahmedphoto.wordpress.com/"
+    ingest_method: WORDPRESS_COM_API
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+
+  - name: "Aygül Salehova"
+    author: "Aygül Salehova"
+    base_url: "http://ayukutopik.wordpress.com/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
+    requires_triage: true
+    extraction_config:
+      content_selector: "article div.entry-content, div.entry-content, div.entry, div.post-content"
+      exclude_url_patterns:
+        - "/tag/"
+        - "/category/"
+        - "/page/"
+        - "/feed/"
+        - "/wp-"
+        - "/author/"
+        - "/comments/"
+        - "/xmlrpc"
+        - "/osd.xml"
+        - "/amp/"
+
+  - name: "Cavid Qocalı"
+    author: "Cavid Qocalı"
+    base_url: "http://cavidqocali.wordpress.com/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
+    requires_triage: true
+    extraction_config:
+      content_selector: "article div.entry-content, div.entry-content, div.entry, div.post-content"
+      exclude_url_patterns:
+        - "/tag/"
+        - "/category/"
+        - "/page/"
+        - "/feed/"
+        - "/wp-"
+        - "/author/"
+        - "/comments/"
+        - "/xmlrpc"
+        - "/osd.xml"
+        - "/amp/"
+
+  - name: "Elçin İmanov (Doktormann)"
+    author: "Elçin İmanov"
+    base_url: "https://doktormann.wordpress.com/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
+    requires_triage: true
+    extraction_config:
+      content_selector: "article div.entry-content, div.entry-content, div.entry, div.post-content"
+      exclude_url_patterns:
+        - "/tag/"
+        - "/category/"
+        - "/page/"
+        - "/feed/"
+        - "/wp-"
+        - "/author/"
+        - "/comments/"
+        - "/xmlrpc"
+        - "/osd.xml"
+        - "/amp/"
+
+  - name: "Natiq Ədilov (Blogspot)"
+    author: "Natiq Ədilov"
+    base_url: "http://natig-adilov.blogspot.com/"
+    ingest_method: WAYBACK_CDX
+    hosting_mode: ARCHIVED_MIRROR
+    activity_status: ARCHIVED_ONLY
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-'], div.post-body"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"
+        - "/tag/"
+        - "/category/"
+        - "/page/"

@@ -10,9 +10,9 @@
 
 ---
 
-## 1. Already Fetched / Onboarded (47)
+## 1. Already Fetched / Onboarded (57)
 
-> *Last synced with live local database: `2026-12-21` (**27** ingested locally + **20** newly registered in `sources.yaml` for production ingest; **3,144** local posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified local authors, **3,946** stored local images, **2,947** tracked outbound links).*
+> *Last synced with live local database: `2026-12-21` (**27** ingested locally + **30** newly registered in `sources.yaml` for production ingest; **3,144** local posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified local authors, **3,946** stored local images, **2,947** tracked outbound links).*
 
 | Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -63,28 +63,32 @@
 | Şahnaz Həsənova | https://kingwhim.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~29** *(pending ingest)* | 1 | — | Verified live (2010–2013, *"Dünya dağılmayacaq"*); unified under `/authors/sahnaz-hesenova` · *(registered in `sources.yaml`, pending Heroku ingest)* |
 | Əli İsmayılov | https://xeyali.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~9** *(pending ingest)* | 1 | — | Verified live (2009–2014, *"Təsəvvür elə ki"*); unified under `/authors/eli-ismayilov` · *(registered in `sources.yaml`, pending Heroku ingest)* |
 | Təbriz Önər | https://tebrizoner.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~14** *(pending ingest)* | 1 | — | Verified live (2011–2012, short-feed Blogger blog with full-page fetch); unified under `/authors/tebriz-oner` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Ərəstun Oruclu | http://arastunorujlu.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~109** *(pending ingest)* | 1 | — | Live (latest 2022-02-14); unified under `/authors/erestun-oruclu` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| İsa Qəmbər | https://isagambar.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~237** *(pending ingest)* | 1 | — | Live (latest 2016-05-05); unified under `/authors/isa-qember` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| OL! (Blogspot) | https://ol-az.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~406** *(pending ingest)* | Multi | — | Live old Blogspot version of `ol-az.org` (latest 2009-10-15); multi-author · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Əli Kərimli | https://akarimli.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~300** *(pending ingest)* | 1 | — | Live (2010–2015); unified under `/authors/eli-kerimli` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| JournalEast | https://journaleast.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~210** *(pending ingest)* | Multi | — | Live journalism site (2008–2012); multi-author — export distinct author list after ingest · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Əhməd Muxtar | https://ahmedphoto.wordpress.com/ | `WORDPRESS_COM_API` | `DORMANT_LIVE` / Hybrid `<2015` | **~547** *(pending ingest)* | 1 | — | Live photo blog (2008–2018); unified under `/authors/ehmed-muxtar` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Aygül Salehova | http://ayukutopik.wordpress.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~25** *(65 HTML URLs, pending ingest)* | 1 | — | Wayback archive (private on live URL); unified under `/authors/aygul-salehova` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Cavid Qocalı | http://cavidqocali.wordpress.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~94** *(149 HTML URLs, pending ingest)* | 1 | — | Wayback archive (private on live URL); unified under `/authors/cavid-qocali` · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Elçin İmanov (Doktormann) | https://doktormann.wordpress.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~119** *(184 HTML URLs, pending ingest)* | 1 | — | Wayback archive; same author as `yaram-az.blogspot.com` (`/authors/elcin-imanov`) · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Natiq Ədilov (Blogspot) | http://natig-adilov.blogspot.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~86** *(87 HTML URLs, pending ingest)* | 1 | — | Wayback archive; same author as `natiqadilov.com` (`/authors/natiq-edilov`) · *(registered in `sources.yaml`, pending Heroku ingest)* |
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (5)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (2)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
-| http://arastunorujlu.blogspot.com/ | Ərəstun Oruclu | Live | 109 posts (latest 2022-02-14) |
-| https://isagambar.blogspot.com/ | İsa Qəmbər | Live | 237 posts (latest 2016-05-05) |
 | http://mammadova.blogspot.com/ | Ulduz *(check)* | Live | Live title shows `tamilla.zengi@gmail.com` (12 untitled posts, latest 2014-03-19) — verify identity before onboarding |
-| https://ol-az.blogspot.com/ | Multiple authors | Live (old) | 406 posts (latest 2009-10-15); older live Blogspot version of `ol-az.org` (Wayback archive entry in Section 4) |
 | https://profliqa.blogspot.com/ | Multiple authors | Live (dormant) | `Litparad` — 21,295 posts (latest 2023-07-17); needs selective/filtered strategy + distinct author extraction |
 
 ---
 
-## 3. Backlog — Live / Accessible WordPress.com, LiveJournal, Tumblr & Other (10)
+## 3. Backlog — Live / Accessible WordPress.com, LiveJournal, Tumblr & Other (7)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
-| https://akarimli.wordpress.com/ | Əli Kərimli | Live | 300 posts (2010–2015) |
-| https://journaleast.wordpress.com/ | Multiple authors | Live | 210 posts (2008–2012); journalism site — extract a complete separate list of all authors for follow-up research |
-| https://ahmedphoto.wordpress.com/ | Əhməd Muxtar | Live | 547 posts (2008–2018); **photo blog** (high value — image preservation essential); Facebook profile: https://www.facebook.com/profile.php?id=100063503772932 |
 | https://ilgarmammadov.livejournal.com/ | İlqar Məmmədov | Live (LiveJournal) | LiveJournal platform — will need LiveJournal/Atom ingestion support |
 | https://telmansoy.livejournal.com/ | Ülvi Telmansoy | Live (LiveJournal) | Same author as `telmansoy.wordpress.com` (unify under `/authors/ulvi-telmansoy`); LiveJournal/Atom ingestion support needed |
 | https://ayxantan.tumblr.com/ | Ayxan Tanı | Live (Tumblr) | Tumblr platform — will need Tumblr RSS/API or HTML ingestion support |
@@ -95,15 +99,12 @@
 
 ---
 
-## 4. Backlog — Wayback Machine Archives (Private / Defunct / Repurposed Domains) (39)
+## 4. Backlog — Wayback Machine Archives (Private / Defunct / Repurposed Domains) (35)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
 | http://arazbayram.blogspot.com/ | Araz Bayram | Wayback | **Domain repurposed/hijacked on 2015-10-01** by an English architecture/interior blog ("Ivanka", 2,139 posts); pull pre-Oct-2015 Azerbaijani blog from Wayback using `wayback_to: "20150930"` once Archive.org is back up |
-| http://ayukutopik.wordpress.com/ | Aygül Salehova | Wayback | Currently private on live URL; available on Wayback Machine |
-| http://cavidqocali.wordpress.com/ | Cavid Qocalı | Wayback | Currently private on live URL; available on Wayback Machine |
 | https://javideas.wordpress.com/ | Cavid Həsənov | Wayback | Available on Wayback Machine |
-| https://doktormann.wordpress.com/ | Elçin İmanov | Wayback | Same author as `yaram-az.blogspot.com` |
 | http://meslehetdir.com/ | — | Wayback | Check era cutoff & author(s) |
 | https://qurbanovelgun.wordpress.com/ | Elgün Qurbanov | Wayback | — |
 | http://azerbaidjannews.blogspot.com/ | Elşən Mustafayev | Wayback | — |
@@ -113,7 +114,6 @@
 | http://mushvigmammadov.blogspot.com/ | Müşfiq Məmmədov | Wayback | **Domain repurposed/spam on live URL** (shows leaked movies); pull genuine older blog posts from Wayback using `wayback_to` cutoff |
 | http://uguraydin.wordpress.com/ | Mehmet Uğur Aydın | Wayback | — |
 | http://mediamazar.com/ | Multiple authors *(likely)* | Wayback | Extract full list of individual authors if multi-author |
-| http://natig-adilov.blogspot.com/ | Natiq Ədilov | Wayback | Same author as `natiqadilov.com` |
 | http://www.natiqadilov.com/ | Natiq Ədilov | Wayback | Same author as `natig-adilov.blogspot.com` |
 | http://jafarli.blogspot.com/ | Orxan Cəfərli | Wayback | — |
 | http://parketinq.com/ | Parketinq yoxsa Marketinq? *(multiple authors)* | Wayback | Extract full list of individual authors if multi-author |
@@ -146,8 +146,8 @@
 | Metric | Count |
 | :--- | :---: |
 | **Total sites tracked** | **101** |
-| **Already fetched & onboarded** | **47** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`, `Kritikaparat`, `Ateist adam`, `NA's Lab`, `Rza Kazımov`, `Ziya Zamanlı`, `One Schizophrenic's blog`, `Turxan Kərimov`, `Şahnaz Həsənova`, `Əli İsmayılov`, `Təbriz Önər`) |
-| **Remaining in backlog** | **54** (`5` Live/Check Blogspot + `10` Live/Check WordPress/LiveJournal/Tumblr/Other + `39` Wayback Archives) |
+| **Already fetched & onboarded** | **57** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`, `Kritikaparat`, `Ateist adam`, `NA's Lab`, `Rza Kazımov`, `Ziya Zamanlı`, `One Schizophrenic's blog`, `Turxan Kərimov`, `Şahnaz Həsənova`, `Əli İsmayılov`, `Təbriz Önər`, `Ərəstun Oruclu`, `İsa Qəmbər`, `OL! (Blogspot)`, `Əli Kərimli`, `JournalEast`, `Əhməd Muxtar`, `Aygül Salehova`, `Cavid Qocalı`, `Elçin İmanov (Doktormann)`, `Natiq Ədilov (Blogspot)`) |
+| **Remaining in backlog** | **44** (`2` Live/Check Blogspot + `7` Live/Check WordPress/LiveJournal/Tumblr/Other + `35` Wayback Archives) |
 | **Total ingested posts** | **3,144** (`2,825` published/featured · `310` pending triage · `9` rejected · `2,835` locally mirrored) |
 | **Unified canonical authors (`authors` table)** | **54** |
 | **Preserved local media assets** | **3,946 `STORED`** |
