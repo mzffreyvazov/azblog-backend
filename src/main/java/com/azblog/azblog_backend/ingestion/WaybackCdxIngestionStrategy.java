@@ -241,7 +241,7 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
                 refs.add(new CaptureRef(ts, orig));
             }
             refs.sort(Comparator.comparing(CaptureRef::timestamp).reversed());
-            return refs.size() > maxCaptures ? refs.subList(0, maxCaptures) : refs;
+            return selectAlternateCaptures(refs, maxCaptures);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return List.of();
@@ -249,6 +249,29 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
             log.debug("Failed looking up alternate CDX captures for {}: {}", originalUrl, e.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * Selects up to {@code maxCaptures} alternate snapshots from a newest-first list,
+     * including both the newest and oldest distinct captures so blogs that later switched
+     * to JS-only templates (e.g. Blogger Dynamic Views) can still recover classic HTML captures.
+     */
+    static List<CaptureRef> selectAlternateCaptures(List<CaptureRef> newestFirst, int maxCaptures) {
+        if (newestFirst == null || newestFirst.isEmpty() || maxCaptures <= 0) {
+            return List.of();
+        }
+        if (newestFirst.size() <= maxCaptures) {
+            return List.copyOf(newestFirst);
+        }
+        List<CaptureRef> selected = new ArrayList<>(maxCaptures);
+        selected.add(newestFirst.get(0));
+        if (maxCaptures >= 2) {
+            selected.add(newestFirst.get(newestFirst.size() - 1));
+        }
+        for (int i = 1; i < newestFirst.size() - 1 && selected.size() < maxCaptures; i++) {
+            selected.add(newestFirst.get(i));
+        }
+        return selected;
     }
 
     private Map<String, Integer> initExistingPatternCounts(Set<String> existingUrls, Map<String, Integer> patternLimits) {
@@ -404,11 +427,16 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         return true;
     }
 
-    private RawPost extractSnapshot(Blog blog,
-                                    CdxCandidate candidate,
-                                    String snapshotBrowseUrl,
-                                    String html) {
+    RawPost extractSnapshot(Blog blog,
+                            CdxCandidate candidate,
+                            String snapshotBrowseUrl,
+                            String html) {
         Document doc = Jsoup.parse(html, candidate.originalUrl());
+        if (isBloggerDynamicViewsShell(doc)) {
+            log.debug("Skipping Blogger Dynamic Views JS-only shell {}", candidate.originalUrl());
+            return null;
+        }
+
         ExtractionConfig config = blog.getExtractionConfig();
         ContentExtractor.ExtractedContent extracted =
                 contentExtractor.extractFromHtml(candidate.originalUrl(), html, config, false);
@@ -419,16 +447,21 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         int wordCount = extracted.wordCount();
 
         if (plainText.length() < MIN_ARTICLE_CHARS) {
-            // Allow video/short pages with og:description if present
+            // Allow video/media pages with a full og:description, but never save a truncated meta teaser
+            // from an empty or JS-rendered page as the article body.
             Element ogDesc = doc.selectFirst("meta[property=og:description], meta[name=description]");
             String desc = ogDesc != null ? contentExtractor.cleanText(ogDesc.attr("content")) : "";
-            if (desc.length() >= MIN_ARTICLE_CHARS) {
+            boolean truncatedTeaser = desc.endsWith("...") || desc.endsWith("…");
+            boolean hasMediaEmbed = doc.selectFirst("iframe, video, audio, object, embed") != null
+                    || !markdown.isBlank();
+            if (desc.length() >= MIN_ARTICLE_CHARS && (!truncatedTeaser || hasMediaEmbed)) {
                 plainText = desc;
                 markdown = desc;
                 excerpt = contentExtractor.buildExcerpt(desc);
                 wordCount = contentExtractor.countWords(desc);
             } else {
-                log.debug("Skipping thin/non-article Wayback page {}", candidate.originalUrl());
+                log.debug("Skipping thin/non-article Wayback page {} (truncatedTeaser={})",
+                        candidate.originalUrl(), truncatedTeaser);
                 return null;
             }
         }
@@ -575,9 +608,29 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         return tags;
     }
 
+    static boolean isBloggerDynamicViewsShell(Document doc) {
+        if (doc == null) {
+            return false;
+        }
+        // Only treat as an empty JS shell if classic article body markup is absent
+        if (doc.selectFirst(".post-body, .entry-content") != null) {
+            return false;
+        }
+        Element templateMeta = doc.selectFirst("meta[name=blogger-template]");
+        if (templateMeta != null && "dynamic".equalsIgnoreCase(templateMeta.attr("content").trim())) {
+            return true;
+        }
+        for (Element script : doc.select("script")) {
+            if (script.data().contains("blogger.ui().configure().view()")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public record CaptureRef(String timestamp, String originalUrl) {
     }
 
-    private record CdxCandidate(String timestamp, String originalUrl, String canonicalUrl) {
+    record CdxCandidate(String timestamp, String originalUrl, String canonicalUrl) {
     }
 }

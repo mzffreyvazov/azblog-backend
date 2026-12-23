@@ -718,7 +718,7 @@ sources:
         - "/osd.xml"
         - "/amp/"
 
-  - name: "Natiq Ədilov (Blogspot)"
+  - name: "Natiq Ədilov"
     author: "Natiq Ədilov"
     base_url: "http://natig-adilov.blogspot.com/"
     ingest_method: WAYBACK_CDX
