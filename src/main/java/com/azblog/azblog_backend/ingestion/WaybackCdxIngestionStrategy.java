@@ -3,6 +3,19 @@ package com.azblog.azblog_backend.ingestion;
 import com.azblog.azblog_backend.blog.Blog;
 import com.azblog.azblog_backend.blog.ExtractionConfig;
 import com.azblog.azblog_backend.blog.IngestMethod;
+import com.azblog.azblog_backend.media.AudioEmbed;
+import com.azblog.azblog_backend.media.VideoEmbed;
+import com.rometools.modules.mediarss.MediaEntryModule;
+import com.rometools.modules.mediarss.types.MediaContent;
+import com.rometools.modules.mediarss.types.Thumbnail;
+import com.rometools.rome.feed.module.DCModule;
+import com.rometools.rome.feed.synd.SyndCategory;
+import com.rometools.rome.feed.synd.SyndContent;
+import com.rometools.rome.feed.synd.SyndEnclosure;
+import com.rometools.rome.feed.synd.SyndEntry;
+import com.rometools.rome.feed.synd.SyndFeed;
+import com.rometools.rome.feed.synd.SyndLink;
+import com.rometools.rome.io.SyndFeedInput;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -12,6 +25,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.StringReader;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -21,9 +35,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +57,9 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(WaybackCdxIngestionStrategy.class);
     private static final int MIN_ARTICLE_CHARS = 40;
+    private static final int FEED_CDX_LIMIT = 120;
+    private static final int MAX_ARCHIVED_FEED_CAPTURES = 35;
+    private static final Pattern BLOGGER_THUMB_SIZE = Pattern.compile("/s\\d+(?:-[a-z0-9]+)*/", Pattern.CASE_INSENSITIVE);
 
     private static final List<String> DEFAULT_EXCLUDED_PATTERNS = List.of(
             "/tag/", "/category/", "/page/", "/feed/", "/wp-",
@@ -95,7 +114,34 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
 
         ExtractionConfig config = blog.getExtractionConfig();
         String waybackTo = config != null ? config.getWaybackTo() : null;
+        Map<String, Integer> patternLimits = config != null && config.getPatternLimits() != null
+                ? config.getPatternLimits()
+                : Map.of();
+        Map<String, Integer> patternCounts = initExistingPatternCounts(existingCanonicalUrls, patternLimits);
 
+        Set<String> effectiveExistingUrls = new HashSet<>(existingCanonicalUrls);
+        Set<String> effectiveExistingDedupKeys = new HashSet<>();
+        for (String existing : existingCanonicalUrls) {
+            String key = UrlNormalizer.dedupKey(existing);
+            if (!key.isEmpty()) {
+                effectiveExistingDedupKeys.add(key);
+            }
+        }
+
+        int extractedCount = 0;
+
+        // Phase 1: Harvest archived Atom/RSS feed snapshots (fast, full-HTML bodies even for JS-only themes like Blogger Dynamic Views).
+        extractedCount += fetchFromArchivedFeeds(
+                blog, host, waybackTo, maxPosts, extractedCount,
+                effectiveExistingUrls, effectiveExistingDedupKeys,
+                patternLimits, patternCounts, onPost
+        );
+
+        if (maxPosts > 0 && extractedCount >= maxPosts) {
+            return extractedCount;
+        }
+
+        // Phase 2: Harvest individual archived HTML pages for any posts not covered by archived feeds.
         String cdxUrl = "https://web.archive.org/cdx/search/cdx?url="
                 + URLEncoder.encode(host + "/*", StandardCharsets.UTF_8)
                 + "&output=json&fl=timestamp,original"
@@ -108,20 +154,19 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         List<CdxCandidate> candidates;
         try {
             String json = httpClient.fetchUtf8(cdxUrl);
-            candidates = parseAndFilterCandidates(json, blog, existingCanonicalUrls);
+            candidates = parseAndFilterCandidates(json, blog, effectiveExistingUrls);
         } catch (Exception e) {
+            if (extractedCount > 0) {
+                log.warn("Wayback HTML CDX failed for {} after recovering {} post(s) from archived feeds: {}",
+                        host, extractedCount, e.getMessage());
+                return extractedCount;
+            }
             throw new IllegalStateException("Failed to query Wayback CDX API for " + host + ": " + e.getMessage(), e);
         }
 
-        log.info("Wayback CDX returned {} eligible new candidate URLs for '{}' (maxPosts={})",
-                candidates.size(), blog.getName(), maxPosts <= 0 ? "ALL" : maxPosts);
+        log.info("Wayback CDX returned {} eligible new HTML candidate URLs for '{}' (already recovered from feeds={}, maxPosts={})",
+                candidates.size(), blog.getName(), extractedCount, maxPosts <= 0 ? "ALL" : maxPosts);
 
-        Map<String, Integer> patternLimits = config != null && config.getPatternLimits() != null
-                ? config.getPatternLimits()
-                : Map.of();
-        Map<String, Integer> patternCounts = initExistingPatternCounts(existingCanonicalUrls, patternLimits);
-
-        int extractedCount = 0;
         int fetchIndex = 0;
         for (CdxCandidate candidate : candidates) {
             if (maxPosts > 0 && extractedCount >= maxPosts) {
@@ -156,6 +201,396 @@ public class WaybackCdxIngestionStrategy implements IngestionStrategy {
         }
 
         return extractedCount;
+    }
+
+    private int fetchFromArchivedFeeds(Blog blog,
+                                       String host,
+                                       String waybackTo,
+                                       int maxPosts,
+                                       int alreadyExtracted,
+                                       Set<String> effectiveExistingUrls,
+                                       Set<String> effectiveExistingDedupKeys,
+                                       Map<String, Integer> patternLimits,
+                                       Map<String, Integer> patternCounts,
+                                       Consumer<RawPost> onPost) {
+        List<CaptureRef> feedCaptures = discoverArchivedFeedCaptures(blog, host, waybackTo);
+        if (feedCaptures.isEmpty()) {
+            return 0;
+        }
+        log.info("Discovered {} archived feed capture(s) for '{}' on Wayback", feedCaptures.size(), blog.getName());
+
+        ExtractionConfig config = blog.getExtractionConfig();
+        List<String> customExcludes = config != null ? config.getExcludeUrlPatterns() : List.of();
+        List<String> includePatterns = config != null ? config.getIncludeUrlPatterns() : List.of();
+
+        int recovered = 0;
+        int fetchIndex = 0;
+        for (CaptureRef capture : feedCaptures) {
+            if (maxPosts > 0 && alreadyExtracted + recovered >= maxPosts) {
+                break;
+            }
+            if (fetchIndex > 0 && properties.getWaybackDelayMs() > 0) {
+                try {
+                    Thread.sleep(properties.getWaybackDelayMs());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            fetchIndex++;
+
+            String rawFeedUrl = "https://web.archive.org/web/" + capture.timestamp() + "id_/" + capture.originalUrl();
+            try {
+                String xml = httpClient.fetchUtf8(rawFeedUrl);
+                List<RawPost> posts = extractPostsFromArchivedFeedXml(
+                        blog, xml, capture.timestamp(), customExcludes, includePatterns, effectiveExistingDedupKeys);
+                for (RawPost post : posts) {
+                    if (maxPosts > 0 && alreadyExtracted + recovered >= maxPosts) {
+                        break;
+                    }
+                    if (exceedsPatternLimit(post.canonicalUrl(), patternLimits, patternCounts)) {
+                        continue;
+                    }
+                    String dedupKey = UrlNormalizer.dedupKey(post.canonicalUrl());
+                    if (!effectiveExistingDedupKeys.add(dedupKey)) {
+                        continue;
+                    }
+                    effectiveExistingUrls.add(post.canonicalUrl());
+                    onPost.accept(post);
+                    recovered++;
+                    incrementPatternCounts(post.canonicalUrl(), patternLimits, patternCounts);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                log.debug("Failed fetching/parsing archived feed capture {}: {}", rawFeedUrl, e.getMessage());
+            }
+        }
+
+        if (recovered > 0) {
+            log.info("Recovered {} post(s) from archived Wayback feeds for '{}'", recovered, blog.getName());
+        }
+        return recovered;
+    }
+
+    private List<CaptureRef> discoverArchivedFeedCaptures(Blog blog, String host, String waybackTo) {
+        String feedQueryTarget = resolveArchivedFeedQueryTarget(blog, host);
+        if (feedQueryTarget == null || feedQueryTarget.isBlank()) {
+            return List.of();
+        }
+        String cdxUrl = "https://web.archive.org/cdx/search/cdx?url="
+                + URLEncoder.encode(feedQueryTarget, StandardCharsets.UTF_8)
+                + "&output=json&fl=timestamp,original"
+                + "&filter=statuscode:200"
+                + (waybackTo != null && !waybackTo.isBlank() ? "&to=" + URLEncoder.encode(waybackTo.trim(), StandardCharsets.UTF_8) : "")
+                + "&collapse=digest&limit=" + FEED_CDX_LIMIT;
+        try {
+            String body = httpClient.fetchUtf8(cdxUrl);
+            if (body == null || !body.stripLeading().startsWith("[")) {
+                return List.of();
+            }
+            JsonNode root = objectMapper.readTree(body);
+            if (!root.isArray() || root.size() <= 1) {
+                return List.of();
+            }
+            List<CaptureRef> refs = new ArrayList<>();
+            for (int i = 1; i < root.size(); i++) {
+                JsonNode row = root.get(i);
+                if (!row.isArray() || row.size() < 2) {
+                    continue;
+                }
+                String ts = row.get(0).asString("");
+                String orig = row.get(1).asString("");
+                if (!ts.isBlank() && !orig.isBlank()) {
+                    refs.add(new CaptureRef(ts, orig));
+                }
+            }
+            refs.sort(Comparator.comparing(CaptureRef::timestamp).reversed());
+            return selectSpreadCaptures(refs, MAX_ARCHIVED_FEED_CAPTURES);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        } catch (Exception e) {
+            log.warn("Wayback archived feed discovery failed for {} (will continue with HTML CDX): {}",
+                    feedQueryTarget, e.getMessage());
+            return List.of();
+        }
+    }
+
+    static String resolveArchivedFeedQueryTarget(Blog blog, String host) {
+        if (blog != null && blog.getFeedUrl() != null && !blog.getFeedUrl().isBlank()) {
+            try {
+                URI uri = URI.create(blog.getFeedUrl().trim());
+                if (uri.getHost() != null && !uri.getHost().isBlank()) {
+                    String path = uri.getRawPath() != null && !uri.getRawPath().isBlank() ? uri.getRawPath() : "/feed/";
+                    return uri.getHost().toLowerCase(Locale.ROOT) + path;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (host == null || host.isBlank()) {
+            return null;
+        }
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        if (lowerHost.contains(".blogspot.")) {
+            return lowerHost + "/feeds/posts/default";
+        }
+        return lowerHost + "/feed/";
+    }
+
+    /**
+     * Selects up to {@code maxCaptures} evenly spread snapshots across a newest-first list,
+     * always retaining the newest and oldest captures so the full archive timeline is covered.
+     */
+    static List<CaptureRef> selectSpreadCaptures(List<CaptureRef> newestFirst, int maxCaptures) {
+        if (newestFirst == null || newestFirst.isEmpty() || maxCaptures <= 0) {
+            return List.of();
+        }
+        if (newestFirst.size() <= maxCaptures) {
+            return List.copyOf(newestFirst);
+        }
+        if (maxCaptures == 1) {
+            return List.of(newestFirst.get(0));
+        }
+        Set<Integer> indices = new LinkedHashSet<>();
+        int last = newestFirst.size() - 1;
+        for (int i = 0; i < maxCaptures; i++) {
+            int idx = (int) Math.round((double) i * last / (maxCaptures - 1));
+            indices.add(Math.max(0, Math.min(last, idx)));
+        }
+        List<CaptureRef> selected = new ArrayList<>(indices.size());
+        for (int idx : indices) {
+            selected.add(newestFirst.get(idx));
+        }
+        return selected;
+    }
+
+    List<RawPost> extractPostsFromArchivedFeedXml(Blog blog,
+                                                  String rawXml,
+                                                  String captureTimestamp,
+                                                  List<String> customExcludes,
+                                                  List<String> includePatterns,
+                                                  Set<String> alreadyKnownDedupKeys) {
+        if (rawXml == null || rawXml.isBlank()) {
+            return List.of();
+        }
+        String cleaned = stripLeadingBomAndNoise(rawXml);
+        if (cleaned.isEmpty() || !cleaned.startsWith("<")) {
+            return List.of();
+        }
+
+        SyndFeed feed;
+        try {
+            feed = new SyndFeedInput().build(new StringReader(cleaned));
+        } catch (Exception e) {
+            log.debug("Failed parsing archived feed XML for '{}': {}", blog.getName(), e.getMessage());
+            return List.of();
+        }
+
+        List<RawPost> results = new ArrayList<>();
+        Set<String> seenInFeed = new HashSet<>();
+        for (SyndEntry entry : feed.getEntries()) {
+            String rawLink = resolveFeedEntryLink(entry);
+            if (!UrlNormalizer.isHttpUrl(rawLink) || !isArticleUrl(rawLink, customExcludes, includePatterns)) {
+                continue;
+            }
+            String canonicalUrl = UrlNormalizer.normalizeForBlog(rawLink, blog.getBaseUrl());
+            if (canonicalUrl == null) {
+                continue;
+            }
+            String dedupKey = UrlNormalizer.dedupKey(canonicalUrl);
+            if (dedupKey.isEmpty()
+                    || (alreadyKnownDedupKeys != null && alreadyKnownDedupKeys.contains(dedupKey))
+                    || !seenInFeed.add(dedupKey)) {
+                continue;
+            }
+
+            String rawTitle = entry.getTitle() != null ? entry.getTitle() : "";
+            String title = contentExtractor.cleanText(Jsoup.parseBodyFragment(rawTitle).text());
+            if (title.isBlank()) {
+                continue;
+            }
+
+            String entryHtml = extractFeedEntryHtml(entry);
+            if (entryHtml.isBlank()) {
+                continue;
+            }
+
+            ContentExtractor.ExtractedContent extracted =
+                    contentExtractor.extractFromFragment(canonicalUrl, entryHtml, false);
+            boolean hasMedia = extracted.markdown().contains("![")
+                    || VideoEmbed.countInMarkdown(extracted.markdown()) > 0
+                    || AudioEmbed.countInMarkdown(extracted.markdown()) > 0;
+            if (extracted.plainText().length() < MIN_ARTICLE_CHARS && !hasMedia) {
+                continue;
+            }
+
+            String author = resolveFeedEntryAuthor(entry, blog);
+            OffsetDateTime publishedAt = resolveFeedEntryPublishedAt(entry, canonicalUrl, captureTimestamp);
+            List<String> tags = extractFeedEntryTags(entry);
+            String coverImageUrl = extractFeedEntryCoverImage(entry, entryHtml, extracted.markdown());
+            String snapshotBrowseUrl = "https://web.archive.org/web/" + captureTimestamp + "/" + canonicalUrl;
+
+            results.add(new RawPost(
+                    title,
+                    canonicalUrl,
+                    snapshotBrowseUrl,
+                    captureTimestamp,
+                    author,
+                    coverImageUrl,
+                    publishedAt,
+                    extracted.excerpt(),
+                    extracted.plainText(),
+                    extracted.markdown(),
+                    extracted.wordCount(),
+                    tags
+            ));
+        }
+        return results;
+    }
+
+    private String stripLeadingBomAndNoise(String xml) {
+        String s = xml;
+        if (!s.isEmpty() && s.charAt(0) == '\uFEFF') {
+            s = s.substring(1);
+        }
+        s = s.stripLeading();
+        int lt = s.indexOf('<');
+        return lt > 0 ? s.substring(lt) : s;
+    }
+
+    private String resolveFeedEntryLink(SyndEntry entry) {
+        if (entry == null) {
+            return null;
+        }
+        if (entry.getLinks() != null) {
+            for (SyndLink link : entry.getLinks()) {
+                if (link != null && "alternate".equalsIgnoreCase(link.getRel())
+                        && "text/html".equalsIgnoreCase(link.getType())
+                        && UrlNormalizer.isHttpUrl(link.getHref())) {
+                    return link.getHref().trim();
+                }
+            }
+        }
+        if (UrlNormalizer.isHttpUrl(entry.getLink())) {
+            return entry.getLink().trim();
+        }
+        if (UrlNormalizer.isHttpUrl(entry.getUri())) {
+            return entry.getUri().trim();
+        }
+        return null;
+    }
+
+    private String extractFeedEntryHtml(SyndEntry entry) {
+        if (entry.getContents() != null && !entry.getContents().isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (SyndContent content : entry.getContents()) {
+                if (content != null && content.getValue() != null && !content.getValue().isBlank()) {
+                    sb.append(content.getValue()).append("\n");
+                }
+            }
+            if (!sb.isEmpty()) {
+                return sb.toString();
+            }
+        }
+        if (entry.getDescription() != null && entry.getDescription().getValue() != null) {
+            String rawDesc = entry.getDescription().getValue();
+            String plainDesc = contentExtractor.cleanText(Jsoup.parseBodyFragment(rawDesc).text());
+            if (!plainDesc.endsWith("...") && !plainDesc.endsWith("…")) {
+                return rawDesc;
+            }
+        }
+        return "";
+    }
+
+    private String resolveFeedEntryAuthor(SyndEntry entry, Blog blog) {
+        String blogAuthor = blog.getAuthor();
+        if (entry.getAuthor() != null && !entry.getAuthor().isBlank()) {
+            String candidate = contentExtractor.resolveCanonicalAuthor(entry.getAuthor(), blogAuthor);
+            if (!candidate.isBlank()) {
+                return candidate;
+            }
+        }
+        DCModule dc = (DCModule) entry.getModule(DCModule.URI);
+        if (dc != null && dc.getCreator() != null && !dc.getCreator().isBlank()) {
+            String candidate = contentExtractor.resolveCanonicalAuthor(dc.getCreator(), blogAuthor);
+            if (!candidate.isBlank()) {
+                return candidate;
+            }
+        }
+        String fallback = contentExtractor.normalizeAuthor(blogAuthor);
+        return fallback.isBlank() ? null : fallback;
+    }
+
+    private OffsetDateTime resolveFeedEntryPublishedAt(SyndEntry entry, String canonicalUrl, String captureTimestamp) {
+        Date date = entry.getPublishedDate() != null ? entry.getPublishedDate() : entry.getUpdatedDate();
+        if (date != null) {
+            return date.toInstant().atOffset(ZoneOffset.UTC);
+        }
+        return resolvePublishedAt(new Document(canonicalUrl), canonicalUrl, captureTimestamp);
+    }
+
+    private List<String> extractFeedEntryTags(SyndEntry entry) {
+        List<String> tags = new ArrayList<>();
+        if (entry.getCategories() != null) {
+            for (SyndCategory cat : entry.getCategories()) {
+                if (cat != null && cat.getName() != null) {
+                    String cleaned = contentExtractor.cleanText(cat.getName());
+                    if (!cleaned.isBlank() && !tags.contains(cleaned)) {
+                        tags.add(cleaned);
+                    }
+                }
+            }
+        }
+        return tags;
+    }
+
+    private String extractFeedEntryCoverImage(SyndEntry entry, String entryHtml, String markdown) {
+        String fromHtml = contentExtractor.extractFirstImageFromFragment(entryHtml);
+        if (fromHtml != null) {
+            return upgradeBloggerThumbnail(fromHtml);
+        }
+        String fromMd = contentExtractor.extractFirstImageFromMarkdown(markdown);
+        if (fromMd != null) {
+            return upgradeBloggerThumbnail(fromMd);
+        }
+        MediaEntryModule media = (MediaEntryModule) entry.getModule(MediaEntryModule.URI);
+        if (media != null) {
+            if (media.getMetadata() != null && media.getMetadata().getThumbnail() != null) {
+                for (Thumbnail thumb : media.getMetadata().getThumbnail()) {
+                    if (thumb != null && thumb.getUrl() != null && UrlNormalizer.isHttpUrl(thumb.getUrl().toString())) {
+                        return upgradeBloggerThumbnail(thumb.getUrl().toString());
+                    }
+                }
+            }
+            if (media.getMediaContents() != null) {
+                for (MediaContent mc : media.getMediaContents()) {
+                    if (mc != null && mc.getReference() != null && UrlNormalizer.isHttpUrl(mc.getReference().toString())) {
+                        return upgradeBloggerThumbnail(mc.getReference().toString());
+                    }
+                }
+            }
+        }
+        if (entry.getEnclosures() != null) {
+            for (SyndEnclosure enc : entry.getEnclosures()) {
+                if (enc != null && enc.getType() != null && enc.getType().startsWith("image/")
+                        && UrlNormalizer.isHttpUrl(enc.getUrl())) {
+                    return upgradeBloggerThumbnail(enc.getUrl());
+                }
+            }
+        }
+        return null;
+    }
+
+    private String upgradeBloggerThumbnail(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        if (url.contains("bp.blogspot.com/") || url.contains("googleusercontent.com/")) {
+            return BLOGGER_THUMB_SIZE.matcher(url).replaceFirst("/s1600/");
+        }
+        return url;
     }
 
     private RawPost fetchAndExtractWithFallback(Blog blog,

@@ -167,9 +167,13 @@ public class AdminTriageController {
                         result = ingestionOrchestrator.ingestBlog(blogId);
                     }
                     return result.isSuccess()
-                            ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d, xəta: %d).",
-                                    result.blogName(), result.savedCount(), result.fetchedCount(),
-                                    result.skippedDuplicateCount(), result.failedPostCount())
+                            ? (result.upgradedCount() > 0
+                                ? String.format("%s yeniləndi: %d yeni yazı əlavə edildi, %d yarımçıq yazı bərpa edildi (oxundu: %d, dublikat: %d, xəta: %d).",
+                                        result.blogName(), result.savedCount(), result.upgradedCount(),
+                                        result.fetchedCount(), result.skippedDuplicateCount(), result.failedPostCount())
+                                : String.format("%s yeniləndi: %d yeni yazı əlavə edildi (oxundu: %d, dublikat: %d, xəta: %d).",
+                                        result.blogName(), result.savedCount(), result.fetchedCount(),
+                                        result.skippedDuplicateCount(), result.failedPostCount()))
                             : String.format("%s yenilənərkən xəta baş verdi: %s", result.blogName(), result.errorMessage());
                 },
                 redirectAttributes

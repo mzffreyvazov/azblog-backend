@@ -210,8 +210,9 @@ class WaybackCdxIngestionStrategyTest {
                  ["20111027145237","http://natig-adilov.blogspot.com/2011/07/bir-mhkmnin-hsrtindym.html"]]
                 """;
 
+        when(httpClient.fetchUtf8(contains("feeds%2Fposts%2Fdefault"))).thenReturn("[]");
         when(httpClient.fetchUtf8(contains("collapse=urlkey"))).thenReturn(initialCdx);
-        when(httpClient.fetchUtf8(contains("collapse=digest"))).thenReturn(alternateCdx);
+        when(httpClient.fetchUtf8(contains("bir-mhkmnin-hsrtindym.html&output=json"))).thenReturn(alternateCdx);
         when(httpClient.fetchUtf8("https://web.archive.org/web/20161013171844id_/" + postUrl)).thenReturn(DYNAMIC_VIEWS_HTML);
         when(httpClient.fetchUtf8("https://web.archive.org/web/20150101000000id_/" + postUrl)).thenReturn(DYNAMIC_VIEWS_HTML);
         when(httpClient.fetchUtf8("https://web.archive.org/web/20111027145237id_/" + postUrl)).thenReturn(CLASSIC_BLOGGER_HTML);
@@ -224,5 +225,108 @@ class WaybackCdxIngestionStrategyTest {
         assertThat(extracted.get(0).title()).isEqualTo("Bir məhkəmənin həsrətindəyəm");
         assertThat(extracted.get(0).waybackTimestamp()).isEqualTo("20111027145237");
         assertThat(extracted.get(0).rawText()).contains("siyasi məhbusların məhkəməsində idim");
+    }
+
+    @Test
+    void extractsFullArticlesFromArchivedBloggerAtomFeedXml() {
+        String atomXml = """
+                <?xml version='1.0' encoding='UTF-8'?>
+                <?xml-stylesheet href="http://www.blogger.com/styles/atom.css" type="text/css"?>
+                <feed xmlns='http://www.w3.org/2005/Atom' xmlns:media='http://search.yahoo.com/mrss/'>
+                  <id>tag:blogger.com,1999:blog-3224737762095388195</id>
+                  <title type='text'>Nə etməli?</title>
+                  <entry>
+                    <id>tag:blogger.com,1999:blog-3224737762095388195.post-8988422869623135253</id>
+                    <published>2014-05-30T14:20:00.000+04:00</published>
+                    <updated>2014-05-30T14:25:00.000+04:00</updated>
+                    <category scheme='http://www.blogger.com/atom/ns#' term='siyasət'/>
+                    <category scheme='http://www.blogger.com/atom/ns#' term='iran'/>
+                    <title type='text'>İran səfiri Möhsün Pak Ayinin Stenli Eskuderoya dönməsi</title>
+                    <content type='html'>&lt;div dir=&quot;ltr&quot;&gt;Möhsün Pak Ayini İran İslam Respublikasının bəlkə də dünyada ən zəif, iş bacarmaz kadrıdır. Bu yazı tam mətn olaraq Atom lentindən bərpa edilib və bütün abzasları ehtiva edir.&lt;/div&gt;</content>
+                    <link rel='alternate' type='text/html' href='http://natig-adilov.blogspot.com/2014/05/iran-sfiri-mohsun-pak-ayinin-stenli.html' title='İran səfiri'/>
+                    <author><name>Natiq Adilov</name></author>
+                    <media:thumbnail url='http://3.bp.blogspot.com/-FcsVu6z1DZU/U4jX9YO4pPI/AAAAAAAABgI/XaizM4j2qOU/s72-c/sd.jpg' height='72' width='72'/>
+                  </entry>
+                </feed>
+                """;
+
+        List<RawPost> posts = strategy.extractPostsFromArchivedFeedXml(
+                blog, atomXml, "20161205181121", List.of("/search/"), List.of(), Set.of());
+
+        assertThat(posts).hasSize(1);
+        RawPost post = posts.get(0);
+        assertThat(post.title()).isEqualTo("İran səfiri Möhsün Pak Ayinin Stenli Eskuderoya dönməsi");
+        assertThat(post.canonicalUrl()).isEqualTo("http://natig-adilov.blogspot.com/2014/05/iran-sfiri-mohsun-pak-ayinin-stenli.html");
+        assertThat(post.rawText()).contains("tam mətn olaraq Atom lentindən bərpa edilib");
+        assertThat(post.tags()).containsExactly("siyasət", "iran");
+        assertThat(post.coverImageUrl()).isEqualTo("http://3.bp.blogspot.com/-FcsVu6z1DZU/U4jX9YO4pPI/AAAAAAAABgI/XaizM4j2qOU/s1600/sd.jpg");
+        assertThat(post.waybackTimestamp()).isEqualTo("20161205181121");
+    }
+
+    @Test
+    void recoversDynamicViewsPostFromArchivedFeedAndSkipsRedundantHtmlFetch() throws Exception {
+        String feedPostUrl = "http://natig-adilov.blogspot.com/2014/05/iran-sfiri-mohsun-pak-ayinin-stenli.html";
+        String classicPostUrl = "http://natig-adilov.blogspot.com/2011/07/bir-mhkmnin-hsrtindym.html";
+        String feedCdx = """
+                [["timestamp","original"],
+                 ["20161205181121","http://natig-adilov.blogspot.com/feeds/posts/default"]]
+                """;
+        String atomXml = """
+                <?xml version='1.0' encoding='UTF-8'?>
+                <feed xmlns='http://www.w3.org/2005/Atom'>
+                  <title>Nə etməli?</title>
+                  <entry>
+                    <id>tag:blogger.com,1999:blog-1.post-1</id>
+                    <published>2014-05-30T14:20:00.000+04:00</published>
+                    <title>İran səfiri</title>
+                    <content type='html'>&lt;p&gt;Tam mətn Atom lentindən bərpa edildi və kifayət qədər uzundur.&lt;/p&gt;</content>
+                    <link rel='alternate' type='text/html' href='http://natig-adilov.blogspot.com/2014/05/iran-sfiri-mohsun-pak-ayinin-stenli.html'/>
+                    <author><name>Natiq Adilov</name></author>
+                  </entry>
+                </feed>
+                """;
+        String htmlCdx = """
+                [["timestamp","original"],
+                 ["20161013171844","http://natig-adilov.blogspot.com:80/2014/05/iran-sfiri-mohsun-pak-ayinin-stenli.html"],
+                 ["20111027145237","http://natig-adilov.blogspot.com/2011/07/bir-mhkmnin-hsrtindym.html"]]
+                """;
+
+        when(httpClient.fetchUtf8(contains("feeds%2Fposts%2Fdefault"))).thenReturn(feedCdx);
+        when(httpClient.fetchUtf8("https://web.archive.org/web/20161205181121id_/http://natig-adilov.blogspot.com/feeds/posts/default"))
+                .thenReturn(atomXml);
+        when(httpClient.fetchUtf8(contains("collapse=urlkey"))).thenReturn(htmlCdx);
+        when(httpClient.fetchUtf8("https://web.archive.org/web/20111027145237id_/" + classicPostUrl))
+                .thenReturn(CLASSIC_BLOGGER_HTML);
+
+        List<RawPost> extracted = new ArrayList<>();
+        int count = strategy.fetchAndConsume(blog, Set.of(), 0, extracted::add);
+
+        assertThat(count).isEqualTo(2);
+        assertThat(extracted).extracting(RawPost::canonicalUrl)
+                .containsExactly(feedPostUrl, classicPostUrl);
+    }
+
+    @Test
+    void resolveArchivedFeedQueryTargetAndSpreadCapturesCoverFullTimeline() {
+        assertThat(WaybackCdxIngestionStrategy.resolveArchivedFeedQueryTarget(blog, "natig-adilov.blogspot.com"))
+                .isEqualTo("natig-adilov.blogspot.com/feeds/posts/default");
+
+        Blog wpBlog = new Blog();
+        wpBlog.setBaseUrl("http://cavidqocali.wordpress.com/");
+        assertThat(WaybackCdxIngestionStrategy.resolveArchivedFeedQueryTarget(wpBlog, "cavidqocali.wordpress.com"))
+                .isEqualTo("cavidqocali.wordpress.com/feed/");
+
+        List<WaybackCdxIngestionStrategy.CaptureRef> ten = List.of(
+                new WaybackCdxIngestionStrategy.CaptureRef("2016", "u"),
+                new WaybackCdxIngestionStrategy.CaptureRef("2015", "u"),
+                new WaybackCdxIngestionStrategy.CaptureRef("2014", "u"),
+                new WaybackCdxIngestionStrategy.CaptureRef("2013", "u"),
+                new WaybackCdxIngestionStrategy.CaptureRef("2012", "u"),
+                new WaybackCdxIngestionStrategy.CaptureRef("2011", "u")
+        );
+        List<WaybackCdxIngestionStrategy.CaptureRef> spread =
+                WaybackCdxIngestionStrategy.selectSpreadCaptures(ten, 3);
+        assertThat(spread).extracting(WaybackCdxIngestionStrategy.CaptureRef::timestamp)
+                .containsExactly("2016", "2013", "2011");
     }
 }

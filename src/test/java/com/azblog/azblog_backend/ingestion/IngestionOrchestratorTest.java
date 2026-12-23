@@ -145,4 +145,134 @@ class IngestionOrchestratorTest {
         verify(mediaPreservationService, times(2)).preserveMediaForPost(any(Post.class), any(ArchivedBody.class));
         verify(blogRepository).save(blog);
     }
+
+    @Test
+    void upgradesTruncatedWaybackPostsInPlaceAndRescuesTruncatedRejectedPosts() {
+        BlogRepository blogRepository = mock(BlogRepository.class);
+        PostRepository postRepository = mock(PostRepository.class);
+        ArchivedBodyRepository archivedBodyRepository = mock(ArchivedBodyRepository.class);
+        NoteworthyEvaluator noteworthyEvaluator = mock(NoteworthyEvaluator.class);
+        ContentExtractor contentExtractor = mock(ContentExtractor.class);
+        MediaPreservationService mediaPreservationService = mock(MediaPreservationService.class);
+        WaybackCdxIngestionStrategy waybackStrategy = mock(WaybackCdxIngestionStrategy.class);
+        AuthorResolutionService authorResolutionService = mock(AuthorResolutionService.class);
+        TopicService topicService = mock(TopicService.class);
+
+        AtomicBoolean insideTx = new AtomicBoolean(false);
+        PlatformTransactionManager txManager = new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                insideTx.set(true);
+                return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                insideTx.set(false);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                insideTx.set(false);
+            }
+        };
+        TransactionTemplate txTemplate = new TransactionTemplate(txManager);
+
+        Blog blog = new Blog();
+        org.springframework.test.util.ReflectionTestUtils.setField(blog, "id", 57L);
+        blog.setName("Natiq Ədilov");
+        blog.setBaseUrl("http://natig-adilov.blogspot.com/");
+        blog.setIngestMethod(IngestMethod.WAYBACK_CDX);
+        blog.setHostingMode(HostingMode.ARCHIVED_MIRROR);
+        blog.setRequiresTriage(true);
+
+        Post pendingTruncated = new Post();
+        org.springframework.test.util.ReflectionTestUtils.setField(pendingTruncated, "id", 4906L);
+        pendingTruncated.setBlog(blog);
+        pendingTruncated.setTitle("İran səfiri");
+        pendingTruncated.setCanonicalUrl("http://natig-adilov.blogspot.com/2014/05/iran-sfiri.html");
+        pendingTruncated.setRawText("Möhsün Pak Ayini İran İslam Respublikasının ən zəif kadrıdır, yəqin onlara beləsi sərf e...");
+        pendingTruncated.setWordCount(14);
+        pendingTruncated.setCurationStatus(com.azblog.azblog_backend.post.CurationStatus.PENDING);
+
+        Post rejectedTruncated = new Post();
+        org.springframework.test.util.ReflectionTestUtils.setField(rejectedTruncated, "id", 4907L);
+        rejectedTruncated.setBlog(blog);
+        rejectedTruncated.setTitle("Rədd edilmiş yarımçıq");
+        rejectedTruncated.setCanonicalUrl("http://natig-adilov.blogspot.com/2015/03/yarimciq.html");
+        rejectedTruncated.setRawText("Bu mətn yarımçıq idi və əvvəlcə rədd edilmişdi...");
+        rejectedTruncated.setWordCount(8);
+        rejectedTruncated.setCurationStatus(com.azblog.azblog_backend.post.CurationStatus.REJECTED);
+
+        String fullText = "Tam bərpa edilmiş məqalə mətni. ".repeat(30);
+        Post rejectedFull = new Post();
+        org.springframework.test.util.ReflectionTestUtils.setField(rejectedFull, "id", 4908L);
+        rejectedFull.setBlog(blog);
+        rejectedFull.setTitle("Rədd edilmiş tam yazı");
+        rejectedFull.setCanonicalUrl("http://natig-adilov.blogspot.com/2011/08/tam-redd.html");
+        rejectedFull.setRawText(fullText);
+        rejectedFull.setWordCount(150);
+        rejectedFull.setCurationStatus(com.azblog.azblog_backend.post.CurationStatus.REJECTED);
+
+        when(blogRepository.findById(57L)).thenReturn(Optional.of(blog));
+        when(postRepository.findByBlogId(57L)).thenReturn(List.of(pendingTruncated, rejectedTruncated, rejectedFull));
+        when(postRepository.findById(4906L)).thenReturn(Optional.of(pendingTruncated));
+        when(postRepository.findById(4907L)).thenReturn(Optional.of(rejectedTruncated));
+        when(postRepository.save(any(Post.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(archivedBodyRepository.findById(4906L)).thenReturn(Optional.empty());
+        when(archivedBodyRepository.findById(4907L)).thenReturn(Optional.empty());
+        when(archivedBodyRepository.save(any(ArchivedBody.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(noteworthyEvaluator.evaluate(any(), any(), any(), any(Integer.class), any()))
+                .thenReturn(new NoteworthyEvaluator.Evaluation(false, null));
+
+        OffsetDateTime pub = OffsetDateTime.of(2014, 5, 30, 14, 20, 0, 0, ZoneOffset.UTC);
+        RawPost recoveredPending = new RawPost("İran səfiri", pendingTruncated.getCanonicalUrl(),
+                "https://web.archive.org/web/20161205181121/" + pendingTruncated.getCanonicalUrl(),
+                "20161205181121", "Natiq Ədilov", null, pub, "excerpt", fullText, fullText, 150, List.of("siyasət"));
+        RawPost recoveredRejected = new RawPost("Rədd edilmiş yarımçıq", rejectedTruncated.getCanonicalUrl(),
+                "https://web.archive.org/web/20161205181121/" + rejectedTruncated.getCanonicalUrl(),
+                "20161205181121", "Natiq Ədilov", null, pub, "excerpt", fullText, fullText, 150, List.of());
+
+        Set<String> capturedSkipUrls = new java.util.HashSet<>();
+        IngestionStrategy stubWayback = new IngestionStrategy() {
+            @Override
+            public boolean supports(IngestMethod method) {
+                return method == IngestMethod.WAYBACK_CDX;
+            }
+
+            @Override
+            public List<RawPost> fetch(Blog b, Set<String> existingCanonicalUrls) {
+                capturedSkipUrls.addAll(existingCanonicalUrls);
+                return List.of(recoveredPending, recoveredRejected);
+            }
+        };
+
+        IngestionOrchestrator orchestrator = new IngestionOrchestrator(
+                blogRepository,
+                postRepository,
+                archivedBodyRepository,
+                List.of(stubWayback),
+                new IngestionProperties(),
+                noteworthyEvaluator,
+                contentExtractor,
+                mediaPreservationService,
+                waybackStrategy,
+                authorResolutionService,
+                topicService,
+                txTemplate
+        );
+
+        IngestionResult result = orchestrator.ingestBlog(57L, 0);
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.savedCount()).isEqualTo(0);
+        assertThat(result.upgradedCount()).isEqualTo(2);
+        assertThat(capturedSkipUrls).containsExactly(rejectedFull.getCanonicalUrl());
+        assertThat(pendingTruncated.getCurationStatus()).isEqualTo(com.azblog.azblog_backend.post.CurationStatus.PUBLISHED);
+        assertThat(pendingTruncated.getRawText()).isEqualTo(fullText);
+        assertThat(rejectedTruncated.getCurationStatus()).isEqualTo(com.azblog.azblog_backend.post.CurationStatus.PUBLISHED);
+        assertThat(rejectedFull.getCurationStatus()).isEqualTo(com.azblog.azblog_backend.post.CurationStatus.REJECTED);
+        assertThat(insideTx.get()).isFalse();
+        verify(mediaPreservationService, times(2)).preserveMediaForPost(any(Post.class), any(ArchivedBody.class), eq(true));
+    }
 }
