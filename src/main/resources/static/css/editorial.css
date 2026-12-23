@@ -640,6 +640,7 @@ a {
 .sources-panel {
   border: 1px solid var(--border);
   margin-bottom: 32px;
+  overflow: hidden;
 }
 
 .sources-panel-head {
@@ -673,6 +674,11 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-width: 0;
+}
+
+.source-row > div {
+  min-width: 0;
 }
 
 .source-row--new {
@@ -692,11 +698,77 @@ a {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .source-meta {
   font-size: 0.78rem;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-jobs-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 28rem;
+  overflow-y: auto;
+}
+
+.admin-job-row {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.admin-job-row:last-child {
+  border-bottom: none;
+}
+
+.admin-job-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 4px;
+}
+
+.admin-job-title {
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-job-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.admin-job-badge--running {
+  background: var(--text);
+  color: #ffffff;
+}
+
+.admin-job-badge--completed {
+  background: #eef4f0;
+  color: #215732;
+  border: 1px solid #c5dacb;
+}
+
+.admin-job-badge--failed {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.admin-job-meta {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .triage-toolbar {

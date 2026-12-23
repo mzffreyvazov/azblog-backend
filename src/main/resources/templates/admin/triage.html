@@ -30,21 +30,20 @@
         <div class="sources-panel-head">
             <a th:href="@{/admin/triage(status=${activeStatus.name()}, author=${activeAuthor != '' ? activeAuthor : null}, page=${triagePage.page()})}" class="btn">Statusu yenilə</a>
         </div>
-        <div class="sources-list">
-            <div th:each="job : ${adminJobs}" class="source-row">
-                <div>
-                    <div class="source-name">
-                        <span th:text="${job.label()}">Tapşırıq</span>
-                        <span class="noteworthy-badge"
-                              th:text="${job.status().name() == 'RUNNING'} ? 'İcra olunur' : (${job.status().name() == 'COMPLETED'} ? 'Tamamlandı' : 'Xəta')">Status</span>
-                    </div>
-                    <div class="source-meta">
-                        <span th:text="'Başladı: ' + ${azDates.fullDate(job.startedAt())}">Başladı</span>
-                        <span th:if="${job.finishedAt() != null}"
-                              th:text="' · Bitdi: ' + ${azDates.fullDate(job.finishedAt())}"></span>
-                        <span th:if="${job.summary() != null and !job.summary().isEmpty()}"
-                              th:text="' · ' + ${job.summary()}"></span>
-                    </div>
+        <div class="admin-jobs-list">
+            <div th:each="job : ${adminJobs}" class="admin-job-row">
+                <div class="admin-job-header">
+                    <span class="admin-job-title" th:text="${job.label()}">Tapşırıq</span>
+                    <span class="noteworthy-badge admin-job-badge"
+                          th:classappend="${job.status().name() == 'RUNNING'} ? ' admin-job-badge--running' : (${job.status().name() == 'COMPLETED'} ? ' admin-job-badge--completed' : ' admin-job-badge--failed')"
+                          th:text="${job.status().name() == 'RUNNING'} ? 'İcra olunur' : (${job.status().name() == 'COMPLETED'} ? 'Tamamlandı' : 'Xəta')">Status</span>
+                </div>
+                <div class="admin-job-meta">
+                    <span th:text="'Başladı: ' + ${azDates.fullDate(job.startedAt())}">Başladı</span>
+                    <span th:if="${job.finishedAt() != null}"
+                          th:text="' · Bitdi: ' + ${azDates.fullDate(job.finishedAt())}"></span>
+                    <span th:if="${job.summary() != null and !job.summary().isEmpty()}"
+                          th:text="' · ' + ${job.summary()}"></span>
                 </div>
             </div>
         </div>
