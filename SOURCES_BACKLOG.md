@@ -76,12 +76,13 @@
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (2)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (3)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
 | http://mammadova.blogspot.com/ | Ulduz *(check)* | Live | Live title shows `tamilla.zengi@gmail.com` (12 untitled posts, latest 2014-03-19) — verify identity before onboarding |
 | https://profliqa.blogspot.com/ | Multiple authors | Live (dormant) | `Litparad` — 21,295 posts (latest 2023-07-17); needs selective/filtered strategy + distinct author extraction |
+| https://cavadli.blogspot.com/ | Natiq Cavadlı | Live | — |
 
 ---
 
@@ -145,9 +146,9 @@
 
 | Metric | Count |
 | :--- | :---: |
-| **Total sites tracked** | **101** |
+| **Total sites tracked** | **102** |
 | **Already fetched & onboarded** | **57** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`, `Kritikaparat`, `Ateist adam`, `NA's Lab`, `Rza Kazımov`, `Ziya Zamanlı`, `One Schizophrenic's blog`, `Turxan Kərimov`, `Şahnaz Həsənova`, `Əli İsmayılov`, `Təbriz Önər`, `Ərəstun Oruclu`, `İsa Qəmbər`, `OL! (Blogspot)`, `Əli Kərimli`, `JournalEast`, `Əhməd Muxtar`, `Aygül Salehova`, `Cavid Qocalı`, `Elçin İmanov (Doktormann)`, `Natiq Ədilov`) |
-| **Remaining in backlog** | **44** (`2` Live/Check Blogspot + `7` Live/Check WordPress/LiveJournal/Tumblr/Other + `35` Wayback Archives) |
+| **Remaining in backlog** | **45** (`3` Live/Check Blogspot + `7` Live/Check WordPress/LiveJournal/Tumblr/Other + `35` Wayback Archives) |
 | **Total ingested posts** | **3,144** (`2,825` published/featured · `310` pending triage · `9` rejected · `2,835` locally mirrored) |
 | **Unified canonical authors (`authors` table)** | **54** |
 | **Preserved local media assets** | **3,946 `STORED`** |
