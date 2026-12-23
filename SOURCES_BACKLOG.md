@@ -10,9 +10,9 @@
 
 ---
 
-## 1. Already Fetched / Onboarded (57)
+## 1. Already Fetched / Onboarded (58)
 
-> *Last synced with live local database: `2026-12-21` (**27** ingested locally + **30** newly registered in `sources.yaml` for production ingest; **3,144** local posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified local authors, **3,946** stored local images, **2,947** tracked outbound links).*
+> *Last synced with live local database: `2026-12-21` (**27** ingested locally + **31** newly registered in `sources.yaml` for production ingest; **3,144** local posts [`2,825` public / `310` in triage / `9` rejected / `2,835` mirrored bodies], **54** unified local authors, **3,946** stored local images, **2,947** tracked outbound links).*
 
 | Site / Blog | URL | Ingest Method | Activity / Hosting | Posts (Public / Triage) | Unique Authors | Local Images | Notes |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -73,16 +73,16 @@
 | Cavid Qocalı | http://cavidqocali.wordpress.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~94** *(149 HTML URLs, pending ingest)* | 1 | — | Wayback archive (private on live URL); unified under `/authors/cavid-qocali` · *(registered in `sources.yaml`, pending Heroku ingest)* |
 | Elçin İmanov (Doktormann) | https://doktormann.wordpress.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~119** *(184 HTML URLs, pending ingest)* | 1 | — | Wayback archive; same author as `yaram-az.blogspot.com` (`/authors/elcin-imanov`) · *(registered in `sources.yaml`, pending Heroku ingest)* |
 | Natiq Ədilov | http://natig-adilov.blogspot.com/ | `WAYBACK_CDX` | `ARCHIVED_ONLY` / `ARCHIVED_MIRROR` | **~86** *(87 HTML URLs, pending ingest)* | 1 | — | Wayback archive; same author as `natiqadilov.com` (`/authors/natiq-edilov`, alias `Analoqlu`) · *(registered in `sources.yaml`, pending Heroku ingest)* |
+| Natiq Cavadlı | https://cavadli.blogspot.com/ | `BLOGGER_ATOM` | `DORMANT_LIVE` / Hybrid `<2015` | **~25** *(pending ingest)* | 1 | — | Live (latest 2013-01-02, handle `cavadli`); unified under `/authors/natiq-cavadli` · *(registered in `sources.yaml`, pending Heroku ingest)* |
 
 ---
 
-## 2. Backlog — Live / Accessible Blogspot & Blogger (3)
+## 2. Backlog — Live / Accessible Blogspot & Blogger (2)
 
 | URL | Author | Status | Notes / Action Items |
 | :--- | :--- | :--- | :--- |
 | http://mammadova.blogspot.com/ | Ulduz *(check)* | Live | Live title shows `tamilla.zengi@gmail.com` (12 untitled posts, latest 2014-03-19) — verify identity before onboarding |
 | https://profliqa.blogspot.com/ | Multiple authors | Live (dormant) | `Litparad` — 21,295 posts (latest 2023-07-17); needs selective/filtered strategy + distinct author extraction |
-| https://cavadli.blogspot.com/ | Natiq Cavadlı | Live | — |
 
 ---
 
@@ -147,8 +147,8 @@
 | Metric | Count |
 | :--- | :---: |
 | **Total sites tracked** | **102** |
-| **Already fetched & onboarded** | **57** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`, `Kritikaparat`, `Ateist adam`, `NA's Lab`, `Rza Kazımov`, `Ziya Zamanlı`, `One Schizophrenic's blog`, `Turxan Kərimov`, `Şahnaz Həsənova`, `Əli İsmayılov`, `Təbriz Önər`, `Ərəstun Oruclu`, `İsa Qəmbər`, `OL! (Blogspot)`, `Əli Kərimli`, `JournalEast`, `Əhməd Muxtar`, `Aygül Salehova`, `Cavid Qocalı`, `Elçin İmanov (Doktormann)`, `Natiq Ədilov`) |
-| **Remaining in backlog** | **45** (`3` Live/Check Blogspot + `7` Live/Check WordPress/LiveJournal/Tumblr/Other + `35` Wayback Archives) |
+| **Already fetched & onboarded** | **58** (`Baku Research Institute`, `Əli Novruzov`, `Rasional`, `İlkin Hacıyev`, `Araz Yusubov`, `Ülvi Həsənli`, `Altay Göyüşov`, `Flying Carpets and Broken Pipelines`, `AmateurGourmets`, `Arif Hacılı`, `Bəs bunu bilirdin mi?`, `Cavanşir Ağamalıyev`, `Elçin İmanov (Yaram-az)`, `Erkin Qədirli`, `Firudin Allahverdi`, `Janice in Baku`, `Kənan Kərimzadə`, `Orxan Abdulla`, `Ramil Qafarov`, `Rövşən Əsədov`, `Yeni Dövr`, `Zaur Qurban`, `Bəyim Həsənli`, `Pərviz Əzimov`, `Emil Bağırov`, `Ülvi Telmansoy`, `Etibar Salmanlı`, `Kamal Ələkbərov`, `Kənan Qasımlı`, `Murad Əhməd`, `Pünhan İmam`, `Elmir Mirzəyev`, `Hacı Hacılı`, `Vüsalə Əlibəyli`, `Xancan Kərimov`, `Cabbar Savalanlı`, `Rəşad Babalı`, `Kritikaparat`, `Ateist adam`, `NA's Lab`, `Rza Kazımov`, `Ziya Zamanlı`, `One Schizophrenic's blog`, `Turxan Kərimov`, `Şahnaz Həsənova`, `Əli İsmayılov`, `Təbriz Önər`, `Ərəstun Oruclu`, `İsa Qəmbər`, `OL! (Blogspot)`, `Əli Kərimli`, `JournalEast`, `Əhməd Muxtar`, `Aygül Salehova`, `Cavid Qocalı`, `Elçin İmanov (Doktormann)`, `Natiq Ədilov`, `Natiq Cavadlı`) |
+| **Remaining in backlog** | **44** (`2` Live/Check Blogspot + `7` Live/Check WordPress/LiveJournal/Tumblr/Other + `35` Wayback Archives) |
 | **Total ingested posts** | **3,144** (`2,825` published/featured · `310` pending triage · `9` rejected · `2,835` locally mirrored) |
 | **Unified canonical authors (`authors` table)** | **54** |
 | **Preserved local media assets** | **3,946 `STORED`** |

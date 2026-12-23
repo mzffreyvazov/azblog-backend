@@ -734,3 +734,18 @@ sources:
         - "/tag/"
         - "/category/"
         - "/page/"
+
+  - name: "Natiq Cavadlı"
+    author: "Natiq Cavadlı"
+    base_url: "https://cavadli.blogspot.com/"
+    ingest_method: BLOGGER_ATOM
+    hosting_mode: EXTERNAL_LINK
+    activity_status: DORMANT_LIVE
+    mirror_before_date: "2015-01-01"
+    requires_triage: true
+    extraction_config:
+      content_selector: "#Blog1 .post-body, .post-body[id^='post-body-']"
+      exclude_url_patterns:
+        - "/search/"
+        - "/p/"
+        - "/feeds/"

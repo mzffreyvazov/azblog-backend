@@ -370,3 +370,10 @@ authors:
       - "Cavid Qocali"
       - "Javid Gojali"
       - "cavidqocali"
+
+  - display_name: "Natiq Cavadlı"
+    slug: "natiq-cavadli"
+    aliases:
+      - "Natiq Cavadli"
+      - "Natig Javadli"
+      - "cavadli"
