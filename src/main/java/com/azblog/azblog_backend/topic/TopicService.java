@@ -129,15 +129,13 @@ public class TopicService {
         if (post == null || post.getId() == null) {
             return;
         }
-        if (postTopicRepository.existsByPostIdAndSource(post.getId(), TopicAssignmentSource.MANUAL)) {
+        List<PostTopic> existing = postTopicRepository.findByPostIdWithTopic(post.getId());
+        boolean hasManual = existing.stream().anyMatch(pt -> pt.getSource() == TopicAssignmentSource.MANUAL);
+        if (hasManual) {
             return;
         }
-        if (!overwriteRuleAssignments && postTopicRepository.existsByPostId(post.getId())) {
+        if (!overwriteRuleAssignments && !existing.isEmpty()) {
             return;
-        }
-        if (overwriteRuleAssignments) {
-            postTopicRepository.deleteByPostIdAndSource(post.getId(), TopicAssignmentSource.RULE);
-            postTopicRepository.flush();
         }
 
         List<String> slugs = topicClassifier.classify(
@@ -147,19 +145,43 @@ public class TopicService {
                 post.getRawText(),
                 post.getDisplayAuthor()
         );
-        if (slugs.isEmpty()) {
-            return;
-        }
+        Map<String, Topic> topicsBySlug = slugs.isEmpty()
+                ? Map.of()
+                : topicRepository.findBySlugIn(slugs).stream()
+                        .collect(Collectors.toMap(Topic::getSlug, Function.identity()));
 
-        Map<String, Topic> topicsBySlug = topicRepository.findBySlugIn(slugs).stream()
-                .collect(Collectors.toMap(Topic::getSlug, Function.identity()));
-
-        List<PostTopic> toSave = new ArrayList<>();
+        Map<Long, Topic> desiredByTopicId = new LinkedHashMap<>();
         for (String slug : slugs) {
             Topic topic = topicsBySlug.get(slug);
-            if (topic != null) {
-                toSave.add(new PostTopic(post, topic, TopicAssignmentSource.RULE));
+            if (topic != null && topic.getId() != null) {
+                desiredByTopicId.putIfAbsent(topic.getId(), topic);
             }
+        }
+
+        List<PostTopic> toDelete = new ArrayList<>();
+        Set<Long> keptTopicIds = new LinkedHashSet<>();
+        for (PostTopic pt : existing) {
+            if (pt.getSource() != TopicAssignmentSource.RULE) {
+                continue;
+            }
+            Long existingTopicId = pt.getTopic().getId();
+            if (desiredByTopicId.containsKey(existingTopicId)) {
+                keptTopicIds.add(existingTopicId);
+            } else {
+                toDelete.add(pt);
+            }
+        }
+
+        List<PostTopic> toSave = new ArrayList<>();
+        for (Map.Entry<Long, Topic> entry : desiredByTopicId.entrySet()) {
+            if (!keptTopicIds.contains(entry.getKey())) {
+                toSave.add(new PostTopic(post, entry.getValue(), TopicAssignmentSource.RULE));
+            }
+        }
+
+        if (!toDelete.isEmpty()) {
+            postTopicRepository.deleteAll(toDelete);
+            postTopicRepository.flush();
         }
         if (!toSave.isEmpty()) {
             postTopicRepository.saveAll(toSave);
@@ -168,6 +190,8 @@ public class TopicService {
 
     /**
      * Classifies and saves topic assignments for a batch of posts without per-post N+1 lookups.
+     * Diffs existing {@code RULE} rows rather than bulk-deleting and re-inserting unchanged rows,
+     * avoiding Hibernate 1st-level cache stale-merge loss on assigned {@code @EmbeddedId} keys.
      */
     @Transactional
     public int classifyAndSaveBatch(List<Post> posts, boolean overwriteRuleAssignments) {
@@ -186,8 +210,11 @@ public class TopicService {
                 .collect(Collectors.toMap(Topic::getSlug, Function.identity()));
 
         Map<Long, List<PostTopic>> existingByPostId = new LinkedHashMap<>();
-        for (PostTopic pt : postTopicRepository.findByPostIdInWithTopic(postIds)) {
-            existingByPostId.computeIfAbsent(pt.getPost().getId(), k -> new ArrayList<>()).add(pt);
+        for (int start = 0; start < postIds.size(); start += 500) {
+            List<Long> chunk = postIds.subList(start, Math.min(start + 500, postIds.size()));
+            for (PostTopic pt : postTopicRepository.findByPostIdInWithTopic(chunk)) {
+                existingByPostId.computeIfAbsent(pt.getPost().getId(), k -> new ArrayList<>()).add(pt);
+            }
         }
 
         List<PostTopic> ruleRowsToDelete = new ArrayList<>();
@@ -203,13 +230,7 @@ public class TopicService {
             if (!overwriteRuleAssignments && !existing.isEmpty()) {
                 continue;
             }
-            if (overwriteRuleAssignments && !existing.isEmpty()) {
-                for (PostTopic pt : existing) {
-                    if (pt.getSource() == TopicAssignmentSource.RULE) {
-                        ruleRowsToDelete.add(pt);
-                    }
-                }
-            }
+
             List<String> slugs = topicClassifier.classify(
                     post.getTitle(),
                     post.getTagList(),
@@ -217,17 +238,37 @@ public class TopicService {
                     post.getRawText(),
                     post.getDisplayAuthor()
             );
+            Map<Long, Topic> desiredByTopicId = new LinkedHashMap<>();
             for (String slug : slugs) {
                 Topic topic = topicsBySlug.get(slug);
-                if (topic != null) {
-                    rowsToSave.add(new PostTopic(post, topic, TopicAssignmentSource.RULE));
+                if (topic != null && topic.getId() != null) {
+                    desiredByTopicId.putIfAbsent(topic.getId(), topic);
+                }
+            }
+
+            Set<Long> keptTopicIds = new LinkedHashSet<>();
+            for (PostTopic pt : existing) {
+                if (pt.getSource() != TopicAssignmentSource.RULE) {
+                    continue;
+                }
+                Long existingTopicId = pt.getTopic().getId();
+                if (desiredByTopicId.containsKey(existingTopicId)) {
+                    keptTopicIds.add(existingTopicId);
+                } else {
+                    ruleRowsToDelete.add(pt);
+                }
+            }
+
+            for (Map.Entry<Long, Topic> entry : desiredByTopicId.entrySet()) {
+                if (!keptTopicIds.contains(entry.getKey())) {
+                    rowsToSave.add(new PostTopic(post, entry.getValue(), TopicAssignmentSource.RULE));
                 }
             }
             processed++;
         }
 
         if (!ruleRowsToDelete.isEmpty()) {
-            postTopicRepository.deleteAllInBatch(ruleRowsToDelete);
+            postTopicRepository.deleteAll(ruleRowsToDelete);
             postTopicRepository.flush();
         }
         if (!rowsToSave.isEmpty()) {
