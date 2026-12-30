@@ -5,7 +5,7 @@
 
 <header th:replace="~{fragments/layout :: header(${activeMode}, ${activeSource}, ${query})}"></header>
 
-<main class="page-main">
+<main id="main-content" class="page-main">
     <nav th:if="${!#lists.isEmpty(topics)}" class="topic-bar" aria-label="Mövzu filtrləri">
         <a th:href="@{/(mode=${activeMode != 'all' ? activeMode : null}, source=${activeSource != '' ? activeSource : null}, author=${activeAuthor != '' ? activeAuthor : null}, q=${query != '' ? query : null})}"
            class="topic-pill"

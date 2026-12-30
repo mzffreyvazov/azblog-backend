@@ -160,17 +160,17 @@
                 const row = form.closest('.triage-topics-row');
                 const pills = row ? row.querySelector('.triage-topics-pills') : null;
                 if (pills && Array.isArray(data.topics)) {
-                    pills.innerHTML = '';
-                    data.topics.forEach(function (name) {
+                    const nodes = data.topics.map(function (name) {
                         const span = document.createElement('span');
                         span.className = 'triage-topic-pill';
                         span.textContent = name;
-                        pills.appendChild(span);
+                        return span;
                     });
                     const manual = document.createElement('span');
                     manual.className = 'triage-topic-manual';
                     manual.textContent = 'əl ilə';
-                    pills.appendChild(manual);
+                    nodes.push(manual);
+                    pills.replaceChildren(...nodes);
                 }
                 const details = form.closest('details');
                 if (details) details.open = false;

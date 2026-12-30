@@ -211,7 +211,7 @@
         const saved = loadSaved();
         if (saved.length === 0) {
             grid.hidden = true;
-            grid.innerHTML = '';
+            grid.replaceChildren();
             if (loadingEl) loadingEl.hidden = true;
             if (errorEl) errorEl.hidden = true;
             if (summaryEl) summaryEl.hidden = true;
@@ -237,17 +237,14 @@
 
             if (!Array.isArray(posts) || posts.length === 0) {
                 grid.hidden = true;
-                grid.innerHTML = '';
+                grid.replaceChildren();
                 if (summaryEl) summaryEl.hidden = true;
                 if (clearBtn) clearBtn.hidden = true;
                 if (emptyEl) emptyEl.hidden = false;
                 return;
             }
 
-            grid.innerHTML = '';
-            posts.forEach(function (post) {
-                grid.appendChild(buildCardElement(post));
-            });
+            grid.replaceChildren(...posts.map(buildCardElement));
             grid.hidden = false;
             if (summaryEl) {
                 summaryEl.textContent = posts.length + ' yazı saxlanıb';

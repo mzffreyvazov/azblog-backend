@@ -12,10 +12,27 @@
         iframe.referrerPolicy = 'strict-origin-when-cross-origin';
         iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
         iframe.allowFullscreen = true;
-        facade.innerHTML = '';
         facade.classList.remove('reader-video-facade');
-        facade.appendChild(iframe);
+        facade.replaceChildren(iframe);
     });
+
+    function enhanceScrollableTables() {
+        document.querySelectorAll('.reader-body table').forEach(function (table) {
+            if (table.scrollWidth > table.clientWidth + 1) {
+                table.setAttribute('tabindex', '0');
+                table.setAttribute('role', 'region');
+                if (!table.hasAttribute('aria-label')) {
+                    table.setAttribute('aria-label', 'Sürüşdürülə bilən cədvəl');
+                }
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', enhanceScrollableTables);
+    } else {
+        enhanceScrollableTables();
+    }
 })();
 
 (function () {
@@ -49,14 +66,14 @@
                 const data = await resp.json();
                 const list = document.getElementById('readerTopicsList');
                 if (list && Array.isArray(data.topicItems)) {
-                    list.innerHTML = '';
-                    data.topicItems.forEach(function (item) {
+                    const links = data.topicItems.map(function (item) {
                         const a = document.createElement('a');
                         a.className = 'topic-chip';
                         a.href = '/?topic=' + encodeURIComponent(item.slug);
                         a.textContent = item.nameAz;
-                        list.appendChild(a);
+                        return a;
                     });
+                    list.replaceChildren(...links);
                     list.hidden = data.topicItems.length === 0;
                 }
                 showToast(data.message || 'Mövzular yeniləndi.', false);
@@ -86,13 +103,13 @@
                 const chips = document.getElementById('readerRawTagsChips');
                 const input = document.getElementById('readerTagsInput');
                 if (chips && Array.isArray(data.tags)) {
-                    chips.innerHTML = '';
-                    data.tags.forEach(function (tag) {
+                    const nodes = data.tags.map(function (tag) {
                         const span = document.createElement('span');
                         span.className = 'tag-chip';
                         span.textContent = tag;
-                        chips.appendChild(span);
+                        return span;
                     });
+                    chips.replaceChildren(...nodes);
                     if (container) container.hidden = data.tags.length === 0;
                     if (input) input.value = data.tags.join(', ');
                 }

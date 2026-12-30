@@ -6,7 +6,7 @@
 
 <header th:replace="~{fragments/layout :: header('error', '', '')}"></header>
 
-<main class="page-main">
+<main id="main-content" class="page-main">
     <section class="error-shell" aria-labelledby="errorTitleFallback">
         <div class="error-code" aria-hidden="true" th:text="${status ?: 'Xəta'}">Xəta</div>
         <div class="error-kicker" th:text="'Sorğu xətası · ' + (${status ?: '—'})">Sorğu xətası</div>

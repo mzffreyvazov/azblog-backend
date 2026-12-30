@@ -3,7 +3,7 @@
     const THEME_COLOR_LIGHT = '#ffffff';
     const THEME_COLOR_DARK = '#141413';
 
-    function readThemePref() {
+    function readThemeOverride() {
         try {
             const value = window.localStorage.getItem(THEME_STORAGE_KEY);
             if (value === 'light' || value === 'dark') {
@@ -12,13 +12,13 @@
         } catch (e) {
             // Ignore storage access errors in private/restricted modes
         }
-        return 'system';
+        return null;
     }
 
-    function writeThemePref(pref) {
+    function writeThemeOverride(override) {
         try {
-            if (pref === 'light' || pref === 'dark') {
-                window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+            if (override === 'light' || override === 'dark') {
+                window.localStorage.setItem(THEME_STORAGE_KEY, override);
             } else {
                 window.localStorage.removeItem(THEME_STORAGE_KEY);
             }
@@ -27,69 +27,57 @@
         }
     }
 
-    function systemIsDark() {
-        return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    function systemTheme() {
+        return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+            ? 'dark'
+            : 'light';
     }
 
-    function nextThemePref(currentPref, isDarkSystem) {
-        if (isDarkSystem) {
-            if (currentPref === 'system') return 'light';
-            if (currentPref === 'light') return 'dark';
-            return 'system';
-        }
-        if (currentPref === 'system') return 'dark';
-        if (currentPref === 'dark') return 'light';
-        return 'system';
-    }
-
-    function describeThemeAction(pref, resolved, isDarkSystem) {
-        const currentLabel = pref === 'system'
-            ? (resolved === 'dark' ? 'Sistem (qaranlıq)' : 'Sistem (işıqlı)')
-            : (pref === 'dark' ? 'Qaranlıq' : 'İşıqlı');
-        const nextPref = nextThemePref(pref, isDarkSystem);
-        const nextLabel = nextPref === 'dark'
-            ? 'Qaranlıq rejimə keç'
-            : (nextPref === 'light' ? 'İşıqlı rejimə keç' : 'Sistem rejiminə keç');
-        return 'Görünüş: ' + currentLabel + ' — ' + nextLabel;
-    }
-
-    function applyTheme(pref) {
-        const isDarkSystem = systemIsDark();
-        const resolved = pref === 'system' ? (isDarkSystem ? 'dark' : 'light') : pref;
+    function applyTheme(override) {
+        const resolved = override || systemTheme();
         const root = document.documentElement;
         root.setAttribute('data-theme', resolved);
-        root.setAttribute('data-theme-pref', pref);
+        root.setAttribute('data-theme-pref', override || 'system');
 
-        const meta = document.querySelector('meta[name="theme-color"][data-theme-color]');
-        if (meta) {
-            meta.setAttribute('content', resolved === 'dark' ? THEME_COLOR_DARK : THEME_COLOR_LIGHT);
+        const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+        if (colorSchemeMeta) {
+            colorSchemeMeta.setAttribute('content', override || 'light dark');
         }
 
-        const label = describeThemeAction(pref, resolved, isDarkSystem);
+        const themeColorMeta = document.querySelector('meta[name="theme-color"][data-theme-color]');
+        if (themeColorMeta) {
+            themeColorMeta.setAttribute('content', resolved === 'dark' ? THEME_COLOR_DARK : THEME_COLOR_LIGHT);
+        }
+
+        const label = resolved === 'dark' ? 'İşıqlı rejimə keç' : 'Qaranlıq rejimə keç';
         document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
             btn.setAttribute('aria-label', label);
             btn.setAttribute('title', label);
-            btn.setAttribute('data-theme-state', pref);
+            btn.setAttribute('aria-pressed', resolved === 'dark' ? 'true' : 'false');
         });
     }
 
     function bindThemeToggle() {
-        applyTheme(readThemePref());
+        applyTheme(readThemeOverride());
 
         document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                const currentPref = readThemePref();
-                const nextPref = nextThemePref(currentPref, systemIsDark());
-                writeThemePref(nextPref);
-                applyTheme(nextPref);
+                const currentOverride = readThemeOverride();
+                const currentSystem = systemTheme();
+                const currentResolved = currentOverride || currentSystem;
+                const target = currentResolved === 'dark' ? 'light' : 'dark';
+                // Store only when diverging from system; remove to restore system-following.
+                const nextOverride = target === currentSystem ? null : target;
+                writeThemeOverride(nextOverride);
+                applyTheme(nextOverride);
             });
         });
 
         if (window.matchMedia) {
             const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
             const onSystemChange = function () {
-                if (readThemePref() === 'system') {
-                    applyTheme('system');
+                if (readThemeOverride() === null) {
+                    applyTheme(null);
                 }
             };
             if (typeof mediaQuery.addEventListener === 'function') {
@@ -101,7 +89,7 @@
 
         window.addEventListener('storage', function (e) {
             if (e.key === THEME_STORAGE_KEY || e.key === null) {
-                applyTheme(readThemePref());
+                applyTheme(readThemeOverride());
             }
         });
     }
@@ -121,13 +109,43 @@
         container.scrollLeft = Math.max(0, Math.min(maxScroll, Math.round(targetLeft)));
     }
 
+    function bindScrollerEdgeHints(scrollers) {
+        const supportsScrollTimeline = Boolean(
+            window.CSS && typeof window.CSS.supports === 'function' && window.CSS.supports('animation-timeline', 'scroll()')
+        );
+        if (supportsScrollTimeline || typeof window.IntersectionObserver !== 'function') {
+            return;
+        }
+
+        scrollers.forEach(function (entry) {
+            const container = entry.el;
+            const items = container.querySelectorAll(entry.itemSelector);
+            if (items.length < 2) return;
+            const first = items[0];
+            const last = items[items.length - 1];
+
+            const observer = new window.IntersectionObserver(function (entries) {
+                entries.forEach(function (ioEntry) {
+                    if (ioEntry.target === first) {
+                        container.classList.toggle('more-start', ioEntry.intersectionRatio < 1);
+                    } else if (ioEntry.target === last) {
+                        container.classList.toggle('more-end', ioEntry.intersectionRatio < 1);
+                    }
+                });
+            }, { root: container, threshold: 1, rootMargin: '1px' });
+
+            observer.observe(first);
+            observer.observe(last);
+        });
+    }
+
     function bindHorizontalScrollerPinning() {
         const scrollers = [];
         document.querySelectorAll('.topic-bar').forEach(function (el) {
-            scrollers.push({ el: el, selector: '.topic-pill.is-active', touched: false });
+            scrollers.push({ el: el, itemSelector: '.topic-pill', selector: '.topic-pill.is-active', touched: false });
         });
         document.querySelectorAll('.status-tabs').forEach(function (el) {
-            scrollers.push({ el: el, selector: '.status-tab.is-active', touched: false });
+            scrollers.push({ el: el, itemSelector: '.status-tab', selector: '.status-tab.is-active', touched: false });
         });
         if (scrollers.length === 0) return;
 
@@ -172,6 +190,8 @@
                 pinAll(false);
             }, 120);
         });
+
+        bindScrollerEdgeHints(scrollers);
     }
 
     function handleMediaFallback(img) {
@@ -195,9 +215,28 @@
         const header = document.getElementById('site-header');
         const toggle = document.querySelector('[data-menu-toggle]');
         if (!header || !toggle) return;
-        toggle.addEventListener('click', function () {
-            const open = header.classList.toggle('menu-open');
+
+        function setOpen(open) {
+            header.classList.toggle('menu-open', open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.setAttribute('aria-label', open ? 'Menyunu bağla' : 'Menyunu aç');
+        }
+
+        toggle.addEventListener('click', function () {
+            setOpen(!header.classList.contains('menu-open'));
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && header.classList.contains('menu-open')) {
+                setOpen(false);
+                toggle.focus();
+            }
+        });
+
+        document.addEventListener('click', function (e) {
+            if (header.classList.contains('menu-open') && !header.contains(e.target)) {
+                setOpen(false);
+            }
         });
     }
 

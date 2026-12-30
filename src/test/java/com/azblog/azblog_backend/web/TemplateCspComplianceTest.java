@@ -39,7 +39,7 @@ class TemplateCspComplianceTest {
                     .isFalse();
         }
 
-        for (String jsFile : List.of("bookmarks.js", "site.js", "theme-init.js")) {
+        for (String jsFile : List.of("bookmarks.js", "site.js", "theme-init.js", "reader.js", "triage.js", "authors.js")) {
             String js = Files.readString(Path.of("src/main/resources/static/js/" + jsFile));
             assertThat(INLINE_EVENT_ATTR.matcher(js).find())
                     .as("Inline event handler generated in %s", jsFile)
@@ -58,14 +58,21 @@ class TemplateCspComplianceTest {
         assertThat(themeInitIdx).isGreaterThan(0);
         assertThat(cssIdx).isGreaterThan(themeInitIdx);
         assertThat(layout)
+                .contains("viewport-fit=cover")
                 .contains("name=\"color-scheme\"")
                 .contains("data-theme-color")
-                .contains("data-theme-toggle");
+                .contains("data-theme-toggle")
+                .contains("class=\"skip-link\"");
 
         String css = Files.readString(Path.of("src/main/resources/static/css/editorial.css"));
         assertThat(css)
                 .contains("html[data-theme=\"dark\"]")
                 .contains("@media (prefers-color-scheme: dark)")
+                .contains("@view-transition")
+                .contains("content-visibility: auto")
+                .contains("contain-intrinsic-size:")
+                .contains("@property --fade-start")
+                .contains("animation-timeline: scroll(self inline)")
                 .contains(".theme-toggle")
                 .contains("scroll-padding-inline");
 
@@ -73,18 +80,19 @@ class TemplateCspComplianceTest {
         assertThat(themeInit)
                 .contains("azblog_theme_v1")
                 .contains("data-theme")
-                .contains("data-theme-pref");
+                .contains("meta[name=\"color-scheme\"]");
 
         String siteJs = Files.readString(Path.of("src/main/resources/static/js/site.js"));
         assertThat(siteJs)
                 .contains("azblog_theme_v1")
                 .contains("data-theme-toggle")
                 .contains(".topic-bar")
-                .contains(".topic-pill.is-active");
+                .contains(".topic-pill.is-active")
+                .contains("IntersectionObserver");
 
         String feedHtml = Files.readString(Path.of("src/main/resources/templates/feed/index.html"));
         String authorProfileHtml = Files.readString(Path.of("src/main/resources/templates/authors/profile.html"));
-        assertThat(feedHtml).contains("aria-current=");
-        assertThat(authorProfileHtml).contains("aria-current=");
+        assertThat(feedHtml).contains("aria-current=").contains("id=\"main-content\"");
+        assertThat(authorProfileHtml).contains("aria-current=").contains("id=\"main-content\"");
     }
 }

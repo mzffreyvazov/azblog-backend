@@ -454,3 +454,18 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 - **Curation & Extraction:**
   - Manual add/edit in `/admin` (including flagging books directly from `/admin/triage` or `/posts/{id}`).
   - Optional future pass: assist discovery by scanning posts tagged with `Ədəbiyyat` / `Kitab` / `kitab tövsiyəsi` (or using an LLM extraction queue for curator approval).
+
+---
+
+## 28. Cohesive Editorial Icon System (Replace Generic Glyphs & Ad-Hoc Icons) — ⏳ Planned
+
+### Idea
+- The UI currently mixes raw Unicode glyphs (`←`, `→`, `↗`, `▾`, `×`, `⧖`, play triangles) with ad-hoc inline SVGs of differing stroke weights (bookmark, theme toggle) and CSS bars (mobile menu toggle). Raw Unicode arrows in particular render inconsistently across OS fonts and look cheap next to `Inter` and `Source Serif 4`.
+- Reimplement the entire site's icon set using one visually cohesive, editorial-grade SVG icon language—either adopting a refined single-family set (e.g., Phosphor Light/Regular, Lucide, Tabler, or Radix Icons) or designing a small custom bespoke SVG set tailored to `azblog`'s sharp borders and typography.
+
+### Implementation Sketch
+- **Audit & Inventory:** Replace all raw text glyphs and mismatched SVGs across templates and JS (`fragments/layout.html`, `fragments/post-card.html`, `feed/index.html`, `post/reader.html`, `authors/profile.html`, `admin/triage.html`, `admin/login.html`, `static/js/bookmarks.js`, and CSS pseudo-elements like `.link-wayback::after`):
+  - Directional & navigation arrows (`arrow-left`, `arrow-right`, `arrow-up-right` for external links, `chevron-down` for dropdowns/accordions).
+  - UI controls (bookmark outline/filled, theme icons, search, close/clear `×`, mobile menu/close, video play button, Wayback/archive indicator).
+- **Unified Visual Grammar:** Standardize viewBox (`16×16` or `24×24`), optical alignment (`vertical-align` / flex centering), consistent stroke width (e.g., `1.5px` matching `Inter` medium/regular weight), sharp or subtly editorial linecaps/joins, and `currentColor` inheritance so every icon looks sharp in both light and dark modes.
+- **Zero-Bloat Delivery (CSP-Safe):** Serve icons via a single static SVG sprite (`/icons/sprite.svg` with `<svg><use href="..."/></svg>`) or a shared Thymeleaf fragment (`fragments/icons.html`) so icons stay zero-dependency, cacheable, crisp on HiDPI screens, and easy to reuse across server-rendered HTML and client-side JS cards.
