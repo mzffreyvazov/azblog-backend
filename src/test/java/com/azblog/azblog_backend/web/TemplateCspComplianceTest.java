@@ -39,12 +39,52 @@ class TemplateCspComplianceTest {
                     .isFalse();
         }
 
-        String bookmarksJs = Files.readString(Path.of("src/main/resources/static/js/bookmarks.js"));
-        assertThat(INLINE_EVENT_ATTR.matcher(bookmarksJs).find())
-                .as("Inline event handler generated in bookmarks.js")
-                .isFalse();
-        assertThat(INLINE_STYLE_ATTR.matcher(bookmarksJs).find())
-                .as("Inline style generated in bookmarks.js")
-                .isFalse();
+        for (String jsFile : List.of("bookmarks.js", "site.js", "theme-init.js")) {
+            String js = Files.readString(Path.of("src/main/resources/static/js/" + jsFile));
+            assertThat(INLINE_EVENT_ATTR.matcher(js).find())
+                    .as("Inline event handler generated in %s", jsFile)
+                    .isFalse();
+            assertThat(INLINE_STYLE_ATTR.matcher(js).find())
+                    .as("Inline style generated in %s", jsFile)
+                    .isFalse();
+        }
+    }
+
+    @Test
+    void darkModeAndMobileTopicScrollerWiringIsPresentAndCspSafe() throws IOException {
+        String layout = Files.readString(Path.of("src/main/resources/templates/fragments/layout.html"));
+        int themeInitIdx = layout.indexOf("theme-init.js");
+        int cssIdx = layout.indexOf("editorial.css");
+        assertThat(themeInitIdx).isGreaterThan(0);
+        assertThat(cssIdx).isGreaterThan(themeInitIdx);
+        assertThat(layout)
+                .contains("name=\"color-scheme\"")
+                .contains("data-theme-color")
+                .contains("data-theme-toggle");
+
+        String css = Files.readString(Path.of("src/main/resources/static/css/editorial.css"));
+        assertThat(css)
+                .contains("html[data-theme=\"dark\"]")
+                .contains("@media (prefers-color-scheme: dark)")
+                .contains(".theme-toggle")
+                .contains("scroll-padding-inline");
+
+        String themeInit = Files.readString(Path.of("src/main/resources/static/js/theme-init.js"));
+        assertThat(themeInit)
+                .contains("azblog_theme_v1")
+                .contains("data-theme")
+                .contains("data-theme-pref");
+
+        String siteJs = Files.readString(Path.of("src/main/resources/static/js/site.js"));
+        assertThat(siteJs)
+                .contains("azblog_theme_v1")
+                .contains("data-theme-toggle")
+                .contains(".topic-bar")
+                .contains(".topic-pill.is-active");
+
+        String feedHtml = Files.readString(Path.of("src/main/resources/templates/feed/index.html"));
+        String authorProfileHtml = Files.readString(Path.of("src/main/resources/templates/authors/profile.html"));
+        assertThat(feedHtml).contains("aria-current=");
+        assertThat(authorProfileHtml).contains("aria-current=");
     }
 }

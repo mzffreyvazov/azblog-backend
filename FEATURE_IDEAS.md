@@ -364,7 +364,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 22. General Dark Mode for the Website — ⏳ Planned
+## 22. General Dark Mode for the Website — ✅ Implemented
 
 ### Idea
 - Offer a site-wide **dark mode** across all public pages (feed, reader, authors, sources, saved shelf, search) for comfortable low-light and nighttime reading.
@@ -376,7 +376,7 @@ A living roadmap for product ideas, editorial policies, and technical design dec
 
 ---
 
-## 23. Pin Mobile Topic Scroller to the Selected Topic — ⏳ Planned (Extends §8)
+## 23. Pin Mobile Topic Scroller to the Selected Topic — ✅ Implemented (Extends §8)
 
 ### Idea
 - On mobile, after selecting a topic from the horizontal topic filter scroller, the scroller currently resets back to the start of the list instead of showing the active topic in view.

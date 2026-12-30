@@ -55,14 +55,16 @@
     <nav th:if="${!profile.topics().isEmpty()}" class="topic-bar" aria-label="Müəllifin mövzuları">
         <a th:href="@{/authors/{slug}(slug=${profile.slug()})}"
            class="topic-pill"
-           th:classappend="${activeTopic == ''} ? ' is-active' : ''">
+           th:classappend="${activeTopic == ''} ? ' is-active' : ''"
+           th:attr="aria-current=${activeTopic == '' ? 'page' : null}">
             <span>Bütün mövzular</span>
             <span class="topic-pill-count" th:text="${profile.totalPostCount()}">0</span>
         </a>
         <a th:each="ts : ${profile.topics()}"
            th:href="@{/authors/{slug}(slug=${profile.slug()}, topic=${ts.topic().slug})}"
            class="topic-pill"
-           th:classappend="${activeTopic == ts.topic().slug} ? ' is-active' : ''">
+           th:classappend="${activeTopic == ts.topic().slug} ? ' is-active' : ''"
+           th:attr="aria-current=${activeTopic == ts.topic().slug ? 'page' : null}">
             <span th:text="${ts.topic().nameAz}">Mövzu</span>
             <span class="topic-pill-count" th:text="${ts.postCount()}">0</span>
         </a>
